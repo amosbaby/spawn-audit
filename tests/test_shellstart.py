@@ -568,51 +568,5 @@ class ShellStartLiveTest(unittest.TestCase):
             self.assertLessEqual(len(big(a) ^ big(b)), 1, (big(a), big(b)))
 
 
-# ---------------------------------------------------------------- only on the author's machine
-
-AUTHOR_BACKUPS = {
-    # file: (notty total range, tty total range, (cause, minimum count) that must be found)
-    "~/.zshrc.bak-20261210-tty": ((11, 15), (11, 15), ("prompt-only", 2)),
-    "~/.zshrc.bak-20261209-pyenvinit": ((32, 36), (32, 36), ("pyenv-init", 19)),
-    "~/.zshrc.bak-20261209-nvm": ((205, 215), (205, 215), ("nvm-auto-use", 170)),
-}
-
-
-class AuthorMachineTest(ShellStartLiveTest):
-    """Backups of the author's own .zshrc with known numbers. Skipped on any other machine."""
-
-    def check_backup(self, rc):
-        if not os.path.isfile(os.path.expanduser(rc)):
-            self.skipTest(f"{rc} is only on the author's machine")
-        notty, tty, (cause, minimum) = AUTHOR_BACKUPS[rc]
-        section = self.get(rc)
-        self.assertEqual(schema.validate_section("shell_start", section), [])
-        self.assertEqual(section["rc"], rc)
-        self.check_private(section)
-        totals = {m["mode"]: m["total"] for m in section["modes"]}
-        self.assertTrue(notty[0] <= totals["notty"] <= notty[1], totals)
-        self.assertTrue(tty[0] <= totals["tty"] <= tty[1], totals)
-        for mode in section["modes"]:
-            hits = [r for r in mode["by_line"] if r["cause"] == cause]
-            self.assertTrue(hits and hits[0]["count"] >= minimum, (mode["mode"], cause))
-            self.assertEqual(hits[0]["file"], rc)
-            causes = {r["cause"] for r in mode["by_line"]}
-            self.assertTrue({"system-file", "self-fork", "per-shell-init", "secret-fetch"} <= causes, causes)
-            self.assertLessEqual(mode["unattributed"], 3)
-
-    def test_backup_tty(self):
-        self.check_backup("~/.zshrc.bak-20261210-tty")
-
-    def test_backup_pyenvinit(self):
-        self.check_backup("~/.zshrc.bak-20261209-pyenvinit")
-
-    def test_backup_nvm(self):
-        self.check_backup("~/.zshrc.bak-20261209-nvm")
-
-    # the inherited generic tests run once, in ShellStartLiveTest
-    test_current_rc = None
-    test_rc_option_matches_plain_start = None
-
-
 if __name__ == "__main__":
     unittest.main()

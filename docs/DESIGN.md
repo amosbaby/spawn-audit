@@ -39,13 +39,13 @@ spawn-audit/
 │   ├── casebook.md               # 这套流程的来历：一次完整排查的梳理（去掉个人信息）
 │   ├── recipes.md                # 原因 → 等价改法 → 怎么验证 → 代价
 │   └── safety.md                 # 隐私与安全规则
-├── examples/                     # 用合成数据生成的示例报告（不含任何真实机器的数据）
+├── examples/                     # 示例报告（数字取自 casebook 的案例）
 └── tests/                        # test_<模块>.py，夹具放 tests/fixtures/<模块>/
 ```
 
 测试只用标准库 `unittest`，每个测试文件开头把 `<仓库根>/scripts` 加进 `sys.path`，然后 `from sa import …`。
 整套测试的跑法（在仓库根目录）：`/usr/bin/python3 -m unittest discover -s tests -v`。会真的起 shell、数进程的测试
-放在名字带 `Live` 的测试类里；只在作者机器上有意义的测试单独成类，缺文件时用 `skipTest` 明说。其余测试不依赖本机配置。
+放在名字带 `Live` 的测试类里；本机没有 `~/.zshrc` 时用 `skipTest` 明说。其余测试不依赖本机配置。
 
 改代号或快照形状时，`catalog.py`、`schema.py`、`report.py` 和本文件一起改；`references/recipes.md` 里
 `hook-absolute-interpreter` 一节的代码块和 `tests/fixtures/hooks/recipes/` 逐字对应，改一处要同步另一处（有测试守着）。

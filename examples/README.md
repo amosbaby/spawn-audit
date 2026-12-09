@@ -1,6 +1,6 @@
 # 示例报告
 
-`sample-report.html` 是用合成数据生成的示例（`tests/fixtures/report/timeline-1.json` … `timeline-4.json`，一台虚构机器的四个时点），不含任何真实机器的数据，直接用浏览器打开就能看；地址后面加 `#theme=dark` 或 `#theme=light` 可以强制深色或浅色。
+`sample-report.html` 是示例报告，由 `tests/fixtures/report/timeline-1.json` … `timeline-4.json` 生成：四个时点的进程数、行号、机器规格和日期取自 `references/casebook.md` 记录的那次排查，配置行只保留常见工具的初始化写法，不含用户名、主机名、路径和任何密钥。直接用浏览器打开就能看；地址后面加 `#theme=dark` 或 `#theme=light` 可以强制深色或浅色。
 
 自己重新生成（在仓库根目录）：
 

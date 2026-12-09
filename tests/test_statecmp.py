@@ -152,17 +152,6 @@ class StateCompareLiveTest(unittest.TestCase):
         self.assertEqual(terminal, {"notty": "无", "tty": "有"})
         self.check_private(result)
 
-    def test_tty_gated_backup(self):
-        old = os.path.join(HOME, ".zshrc.bak-20261210-tty")
-        if not os.path.isfile(old):
-            self.skipTest("no tty backup on this machine")
-        result = statecmp.compare(old)
-        self.assertEqual(result["exit_code"], 1, statecmp.render_text(result))
-        notty = by_key(result["modes"][0]["sections"])
-        self.assertEqual(notty["exported"]["removed"], ["STARSHIP_SESSION_KEY", "STARSHIP_SHELL"])
-        self.assertTrue(notty["path"]["same"])
-        self.check_private(result)
-
 
 SYNTH = ("zqSynthBindSecret41", "synth-host-q7z", "zqSynthPromptSecret52", "zqSynthAliasSecret63",
          "zqSynthFuncSecret74", "zqSynthEnvSecret85")
