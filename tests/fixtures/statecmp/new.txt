@@ -1,0 +1,39 @@
+@@terminal
+no
+@@path
+/home/u/.local/share/fnm_multishells/333_444/bin:/usr/bin
+@@exported
+HOME
+PATH
+EDITOR
+@@values
+HOME	d1
+EDITOR	d2-changed
+@@aliases
+ll	a1
+-g G	a2
+@@functions
+compdef	f1
+mkcd	f3-changed
+@@options
+interactive
+login
+@@bindkeys
+main "^R"	b1-changed
+main "^A"	b2
+@@widgets
+beginning-of-line
+@@hooks
+precmd	h1-changed
+preexec	h0
+@@prompts
+PROMPT	p1-changed
+RPROMPT	p0
+@@fpath
+/home/u/.zfunc
+/usr/share/zsh/functions
+@@completions
+compdef	1
+git	_git
+@@END
+trailing noise after the end marker

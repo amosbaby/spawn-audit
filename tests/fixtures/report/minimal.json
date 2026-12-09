@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "tool_version": "0.1.0",
+  "created_at": "2026-12-09T15:00:00+08:00",
+  "label": "第一次体检",
+  "machine": {
+    "os": "macOS 27.2",
+    "arch": "x86_64",
+    "cores": 4,
+    "mem_gb": 8,
+    "zsh": null
+  },
+  "shell_start": {
+    "rc": "~/.zshrc",
+    "modes": [
+      {
+        "mode": "notty",
+        "total": 6,
+        "secs": 0.22,
+        "by_name": {
+          "starship": 2,
+          "fnm": 1,
+          "path_helper": 1,
+          "locale": 1,
+          "zsh": 1
+        },
+        "by_line": [
+          {
+            "file": "~/.zshrc",
+            "line": 30,
+            "text": "eval \"$(starship init zsh)\"",
+            "procs": {
+              "starship": 2
+            },
+            "count": 2,
+            "cause": "prompt-only",
+            "recipe": "tty-gate"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 124,
+            "text": "eval \"$(fnm env --use-on-cd --shell zsh)\"",
+            "procs": {
+              "fnm": 1
+            },
+            "count": 1,
+            "cause": "per-shell-init",
+            "recipe": null
+          },
+          {
+            "file": "/etc/zprofile",
+            "line": 11,
+            "text": "eval `/usr/libexec/path_helper -s`",
+            "procs": {
+              "path_helper": 1
+            },
+            "count": 1,
+            "cause": "system-file",
+            "recipe": null
+          },
+          {
+            "file": "/etc/zshrc",
+            "line": 8,
+            "text": "if [[ \"$(locale LC_CTYPE)\" == *UTF-8* ]]; then",
+            "procs": {
+              "locale": 1
+            },
+            "count": 1,
+            "cause": "system-file",
+            "recipe": null
+          }
+        ],
+        "unattributed": 1
+      }
+    ]
+  }
+}

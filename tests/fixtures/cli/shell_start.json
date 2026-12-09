@@ -1,0 +1,114 @@
+{
+ "rc": "~/.zshrc",
+ "modes": [
+  {
+   "mode": "notty",
+   "total": 5,
+   "secs": 0.19,
+   "by_name": {
+    "path_helper": 1,
+    "locale": 1,
+    "zsh": 1,
+    "fnm": 1,
+    "security": 1
+   },
+   "by_line": [
+    {
+     "file": "~/.zshrc",
+     "line": 124,
+     "text": "eval \"$(fnm env --use-on-cd --shell zsh)\"",
+     "procs": {
+      "fnm": 1
+     },
+     "count": 1,
+     "cause": "per-shell-init",
+     "recipe": null
+    },
+    {
+     "file": "~/.zshrc",
+     "line": 71,
+     "text": "autoload -Uz compinit && compinit",
+     "procs": {
+      "zsh": 1
+     },
+     "count": 1,
+     "cause": "self-fork",
+     "recipe": null
+    },
+    {
+     "file": "~/.zshrc",
+     "line": 209,
+     "text": "export FOO_API_KEY=\"$(security …)\"",
+     "procs": {
+      "security": 1
+     },
+     "count": 1,
+     "cause": "secret-fetch",
+     "recipe": null
+    },
+    {
+     "file": "/etc/zprofile",
+     "line": 11,
+     "text": "eval `/usr/libexec/path_helper -s`",
+     "procs": {
+      "path_helper": 1
+     },
+     "count": 1,
+     "cause": "system-file",
+     "recipe": null
+    },
+    {
+     "file": "/etc/zshrc",
+     "line": 8,
+     "text": "…",
+     "procs": {
+      "locale": 1
+     },
+     "count": 1,
+     "cause": "system-file",
+     "recipe": null
+    }
+   ],
+   "unattributed": 0
+  },
+  {
+   "mode": "tty",
+   "total": 11,
+   "secs": 0.27,
+   "by_name": {
+    "zsh": 4,
+    "starship": 2,
+    "path_helper": 1,
+    "locale": 1,
+    "fzf": 1,
+    "fnm": 1,
+    "security": 1
+   },
+   "by_line": [
+    {
+     "file": "~/.zshrc",
+     "line": 44,
+     "text": "[[ -n $TTY ]] && eval \"$(starship init zsh)\"",
+     "procs": {
+      "starship": 2
+     },
+     "count": 2,
+     "cause": "prompt-only",
+     "recipe": null
+    },
+    {
+     "file": "~/.zshrc",
+     "line": 51,
+     "text": "source \"$BREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh\"",
+     "procs": {
+      "zsh": 2
+     },
+     "count": 2,
+     "cause": "prompt-only",
+     "recipe": null
+    }
+   ],
+   "unattributed": 7
+  }
+ ]
+}

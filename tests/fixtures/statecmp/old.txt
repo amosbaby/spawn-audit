@@ -1,0 +1,46 @@
+@@terminal
+no
+@@path
+/home/u/.local/share/fnm_multishells/111_222/bin:/usr/bin
+@@exported
+HOME
+PATH
+STARSHIP_SHELL
+STARSHIP_SESSION_KEY
+EDITOR
+@@values
+HOME	d1
+EDITOR	d2
+STARSHIP_SHELL	d3
+@@aliases
+ll	a1
+-g G	a2
+@@functions
+compdef	f1
+prompt_starship_precmd	f2
+mkcd	f3
+@@options
+interactive
+login
+promptsubst
+@@bindkeys
+main "^R"	b1
+main "^A"	b2
+main "^Xm"	b3
+@@widgets
+fzf-history-widget
+beginning-of-line
+@@hooks
+precmd	h1
+preexec	h0
+@@prompts
+PROMPT	p1
+RPROMPT	p0
+@@fpath
+/home/u/.zfunc
+/usr/share/zsh/functions
+@@completions
+compdef	1
+git	_git
+@@END
+trailing noise after the end marker

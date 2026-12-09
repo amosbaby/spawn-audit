@@ -1,0 +1,11 @@
+{
+  "description": "fixture plugin",
+  "hooks": {
+    "PostToolUse": [
+      {"matcher": "Edit|Write", "hooks": [
+        {"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pywrap.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check.py\"", "if": "Edit(*)"},
+        {"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pywrap.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check.py\"", "if": "Write(*)"}
+      ]}
+    ]
+  }
+}

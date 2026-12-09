@@ -1,0 +1,501 @@
+#!/usr/bin/python3
+"""spawn-audit: find which lines of shell start-up files and which tools make a Mac start many processes (every new
+process is checked by the security software), and compare the result before and after a change.
+
+Commands, the snapshot format and the privacy rules are described in docs/DESIGN.md.
+
+Exit codes: 0 done; 1/2 from `compare` (only the no-terminal start differs / the terminal start differs);
+3 the module for this command is not installed; 4 the measurement could not be done (missing file, a start that hung,
+an error inside a module); 64 wrong command-line arguments; 130 interrupted.
+"""
+import argparse
+import datetime
+import glob
+import importlib
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import sa  # noqa: E402
+from sa import catalog, mask, schema, secretfiles  # noqa: E402
+
+EXIT_OK, EXIT_NOT_INSTALLED, EXIT_FAILED, EXIT_USAGE, EXIT_INTERRUPTED = 0, 3, 4, 64, 130
+HOME = os.path.expanduser("~")
+DEFAULT_OUT = "./spawn-audit-out"
+
+# module -> (functions it must provide, what the step is called in the output)
+MODULES = {
+    "shellstart": (("collect", "render_text"), "开一个 shell 时连带启动的程序"),
+    "statecmp": (("compare", "render_text"), "两份配置启动后的最终状态对比"),
+    "shims": (("collect", "render_text"), "命令经过版本管理器的垫片脚本（比如 pyenv 的 python3）时每调一次的开销"),
+    "hooks": (("collect", "render_text"), "Claude Code 钩子每次触发要启动的程序"),
+    "watch": (("collect", "render_text"), "后台哪些程序在频繁启动新进程"),
+    "report": (("render",), "HTML 报告"),
+}
+
+
+def short(path):
+    """A path for output: absolute, with the home directory written as ~."""
+    path = os.path.abspath(path)
+    if path == HOME:
+        return "~"
+    return "~" + path[len(HOME):] if path.startswith(HOME + "/") else path
+
+
+def err(text):
+    print(text, file=sys.stderr)
+
+
+def load(name):
+    """Import sa.<name> only when a command needs it. None if it is missing, cannot be imported, or lacks the
+    functions docs/DESIGN.md promises (another person may still be writing it)."""
+    try:
+        mod = importlib.import_module("sa." + name)
+    except Exception:  # noqa: BLE001 - a half-written module must not take the other commands down
+        return None
+    if any(not callable(getattr(mod, f, None)) for f in MODULES[name][0]):
+        return None
+    return mod
+
+
+def not_installed(name):
+    err(f"「{MODULES[name][1]}」这一项还没有安装（缺 scripts/sa/{name}.py 或它还没写完），这条命令现在用不了。")
+    return EXIT_NOT_INSTALLED
+
+
+def failure_text(exc):
+    """A one-line reason for an error inside a module, with the home directory written as ~."""
+    text = str(exc).replace(HOME, "~").splitlines()[0][:200] if str(exc) else ""
+    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
+
+
+def new_snapshot(label):
+    now = datetime.datetime.now().astimezone()
+    shellstart = load("shellstart")
+    machine = shellstart.machine_info() if shellstart and hasattr(shellstart, "machine_info") else {
+        "os": "macOS", "arch": "?", "cores": 0, "mem_gb": 0, "zsh": None}
+    return {"schema": schema.SCHEMA, "tool_version": sa.VERSION, "created_at": now.isoformat(timespec="seconds"),
+            "label": label or now.strftime("%Y-%m-%d %H:%M"), "machine": machine}
+
+
+def write_snapshot(path, snap):
+    """Check the snapshot against the schema (problems are printed, the file is written anyway), then write it."""
+    problems = schema.validate(snap)
+    if problems:
+        err("快照格式检查发现问题（仍然写入）：")
+        for p in problems:
+            err("  - " + p)
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(snap, fh, ensure_ascii=False, indent=1)
+        fh.write("\n")
+    return problems
+
+
+# ---------------------------------------------------------------- commands
+
+
+def cmd_shell(args):
+    mod = load("shellstart")
+    if not mod:
+        return not_installed("shellstart")
+    try:
+        section = mod.collect(rc=args.rc, label=args.label)
+    except FileNotFoundError as e:
+        err(str(e))
+        return EXIT_FAILED
+    except Exception as e:  # noqa: BLE001
+        err("测量没做完：" + failure_text(e))
+        return EXIT_FAILED
+    print(mod.render_text(section))
+    if args.json:
+        snap = new_snapshot(args.label)
+        snap["shell_start"] = section
+        write_snapshot(args.json, snap)
+        print(f"\n结果已写入 {short(args.json)}")
+    if stuck_modes(section):
+        err("没量完：shell 启动卡住，超时被终止，上面的数字只是卡住之前的。")
+        return EXIT_FAILED
+    return EXIT_OK
+
+
+def cmd_compare(args):
+    mod = load("statecmp")
+    if not mod:
+        return not_installed("statecmp")
+    try:
+        result = mod.compare(args.old_rc, args.new_rc)
+    except FileNotFoundError as e:
+        err(str(e))
+        return EXIT_FAILED
+    except Exception as e:  # noqa: BLE001
+        err("比较没做完：" + failure_text(e))
+        return EXIT_FAILED
+    print(mod.render_text(result))
+    return int(result.get("exit_code", EXIT_FAILED))
+
+
+MAX_LINES = 80  # per call: enough to see the block around one line, too little to dump a whole config file
+
+
+def cmd_lines(args):
+    """Print a few lines of a config file with assignment values and long strings hidden (see sa/mask.py)."""
+    first, last = args.first, args.last if args.last is not None else args.first
+    if last < first or last - first + 1 > MAX_LINES:
+        err(f"一次最多看 {MAX_LINES} 行，且末行不能小于首行。")
+        return EXIT_USAGE
+    # Decided by the file's name, before it is opened: a key file is never read, and only shell files are shown,
+    # because the masking in sa/mask.py understands shell syntax and nothing else.
+    if secretfiles.is_secret_file(args.file):
+        err(f"不读 {short(args.file)}：按文件名看，它是存密钥的文件。")
+        return EXIT_USAGE
+    if not secretfiles.is_shell_file(args.file):
+        err(f"不读 {short(args.file)}：这个命令只看 zsh 启动文件（.zshrc、.zprofile 等）、它们的备份，"
+            "和 .zsh / .sh / .bash 文件。")
+        return EXIT_USAGE
+    try:
+        with open(os.path.expanduser(args.file), encoding="utf-8", errors="replace") as f:
+            lines = f.read().split("\n")
+    except OSError as e:
+        err(f"读不了 {short(args.file)}：{e.strerror}")
+        return EXIT_FAILED
+    for n in range(first, min(last, len(lines)) + 1):
+        print(f"{n:>5}  {mask.mask_line(lines[n - 1])}")
+    return EXIT_OK
+
+
+def run_section(name, key, json_path, **kwargs):
+    mod = load(name)
+    if not mod:
+        return not_installed(name)
+    try:
+        section = mod.collect(**kwargs)
+    except Exception as e:  # noqa: BLE001
+        err("测量没做完：" + failure_text(e))
+        return EXIT_FAILED
+    print(mod.render_text(section))
+    if json_path:
+        snap = new_snapshot(None)
+        snap[key] = section
+        write_snapshot(json_path, snap)
+        print(f"\n结果已写入 {short(json_path)}")
+    return EXIT_OK
+
+
+def cmd_shims(args):
+    return run_section("shims", "shims", args.json)
+
+
+def cmd_hooks(args):
+    return run_section("hooks", "hooks", args.json)
+
+
+def cmd_watch(args):
+    kwargs = {"secs": args.secs}
+    if args.root is not None:
+        kwargs["root"] = args.root
+    return run_section("watch", "watch", args.json, **kwargs)
+
+
+def load_snapshots(paths):
+    snaps = []
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                snaps.append(json.load(fh))
+        except (OSError, ValueError) as e:
+            raise ValueError(f"读不了快照 {short(path)}：{type(e).__name__}") from None
+    return snaps
+
+
+def cmd_report(args):
+    mod = load("report")
+    if not mod:
+        return not_installed("report")
+    try:
+        snaps = load_snapshots(args.snapshots)
+    except ValueError as e:
+        err(str(e))
+        return EXIT_FAILED
+    for path, snap in zip(args.snapshots, snaps):
+        problems = schema.validate(snap)
+        if problems:
+            err(f"{short(path)} 的格式有问题（仍然放进报告）：" + "；".join(problems[:5]))
+    try:
+        html = mod.render(snaps, title=args.title)
+    except Exception as e:  # noqa: BLE001
+        err("报告没生成：" + failure_text(e))
+        return EXIT_FAILED
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
+    with open(args.output, "w", encoding="utf-8") as fh:
+        fh.write(html)
+    print(f"报告已写入 {short(args.output)}（{len(snaps)} 份快照，按给出的顺序排成时间线）")
+    return EXIT_OK
+
+
+def top_lines(section, n=3):
+    """The n start-up lines that start the most processes in either way of starting a shell."""
+    best = {}
+    for m in section.get("modes", []):
+        for r in m.get("by_line", []):
+            key = (r["file"], r["line"])
+            if r["count"] > best.get(key, {}).get("count", -1):
+                best[key] = r
+    return sorted(best.values(), key=lambda r: (-r["count"], r["file"], r["line"]))[:n]
+
+
+def stuck_modes(section):
+    """Ways of starting a shell whose measurement was cut off because the start never finished."""
+    return [m.get("mode") for m in (section or {}).get("modes", []) if m.get("incomplete") is True]
+
+
+def conclusion(snap):
+    section = snap.get("shell_start")
+    if not section:
+        return "没量到开 shell 的数据（这一步被跳过了）。"
+    totals = {m["mode"]: m["total"] for m in section.get("modes", [])}
+    head = (f"开一个 shell：应用起的（没有终端）每次连带启动 {totals.get('notty', '?')} 个程序，"
+            f"终端窗口里的每次 {totals.get('tty', '?')} 个。")
+    if stuck_modes(section):
+        head = ("这次没量完：shell 启动卡住，超时被终止，下面的数字只是卡住之前的"
+                "（先查配置文件里会等待的命令，比如 sleep、等网络、等输入）。" + head)
+    tops = top_lines(section)
+    if tops:
+        parts = []
+        for r in tops:
+            why = catalog.CAUSES.get(r.get("cause"), "原因没认出来")
+            parts.append(f"{r['file']}:{r['line']}（{r['count']} 个，{why}）")
+        head += "最多的几项来自：" + "；".join(parts) + "。"
+    todo = {(r["file"], r["line"]) for m in section.get("modes", []) for r in m.get("by_line", []) if r.get("recipe")}
+    # the same total the first screen of the HTML report gives: start-up lines, shims and hooks together
+    other = []
+    n = sum(1 for r in snap.get("shims") or [] if r.get("recipe"))
+    if n:
+        other.append(f"{n} 个命令经过垫片、有改法")
+    n = sum(1 for r in snap.get("hooks") or [] if r.get("recipe"))
+    if n:
+        other.append(f"{n} 个钩子有改法")
+    if todo:
+        tail = f"启动文件里有 {len(todo)} 行标了改法，值得改。"
+    elif other:
+        tail = "启动文件里没有标了改法的行。"
+    else:
+        tail = "现在没有标了改法的地方，暂时不用改。"
+    if other:
+        tail += "另外 " + "，".join(other) + "（见上面对应的一步和报告）。"
+    return head + tail
+
+
+def has_todo(snap):
+    """Whether anything in the snapshot carries a recipe (start-up lines, shims or hooks)."""
+    rows = [r for m in (snap.get("shell_start") or {}).get("modes", []) for r in m.get("by_line", [])]
+    rows += list(snap.get("shims") or []) + list(snap.get("hooks") or [])
+    return any(isinstance(r, dict) and r.get("recipe") for r in rows)
+
+
+def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True):
+    """rc: the .zshrc the measured shell really read (ZDOTDIR may put it elsewhere), as shell_start.rc shows it.
+    todo: False when nothing carries a recipe -- then nobody is told to back up and edit a file."""
+    me = short(os.path.abspath(sys.argv[0])) if sys.argv and sys.argv[0].endswith(".py") else "spawn_audit.py"
+    me = "/usr/bin/python3 " + me  # the way every document spells it; never a bare python3 (it may be a shim)
+    today = datetime.datetime.now().strftime("%Y%m%d-%H%M")  # to the minute: two backups on one day do not collide
+    lines = ["下一步："]
+    if report_path:
+        lines.append(f"  1. 打开报告看每一行该不该改、怎么改：{short(report_path)}")
+    else:
+        lines.append(f"  1. 报告没生成；数据在 {short(out_dir)} 下的 snapshot-*.json 里。")
+    if not rc_found:
+        lines += [
+            f"  2. 没有找到 shell 配置文件（{rc}），没有要改的行；上面的数字都来自系统自带的启动文件。",
+            f"  3. 以后加了配置再量：{me} doctor --out {short(out_dir)} --label 加配置后",
+        ]
+        return "\n".join(lines)
+    if not todo:
+        lines += [
+            "  2. 现在没有标了改法的地方，不用改任何文件。",
+            f"  3. 以后装了新的命令行工具、改了 {rc} 或升级了版本管理器，再量一次："
+            f"{me} doctor --out {short(out_dir)} --label <说明>（同一个目录里的快照会排成时间线）。",
+        ]
+        return "\n".join(lines)
+    backup = f"{rc}.bak-{today}"
+    lines += [
+        f"  2. 动手前先备份：cp -p {rc} {backup}",
+        f"  3. 按报告里的改法改 {rc}（标了「不用改」的行不要动）。",
+        f"  4. 改完重新量：{me} doctor --out {short(out_dir)} --label 改后"
+        "（同一个目录里的快照会排成时间线，报告里能看到改前改后）；只想快速看数字用 shell 命令。",
+        f"  5. 确认行为没变：{me} compare {backup}" + ("" if rc == "~/.zshrc" else f" {rc}"),
+        "     退出码 0 = 两种方式都一致；1 = 只有应用起的 shell 不同（一般是有意只在终端里加载的东西）；"
+        "2 = 终端里的行为变了，要回头检查或恢复备份"
+        "（往 PATH 里加了目录时也是 2：只有 PATH 一项不同、且只多了你加的那个目录，就是预期的）。",
+    ]
+    return "\n".join(lines)
+
+
+def cmd_doctor(args):
+    out_dir = args.out
+    snap = new_snapshot(args.label)
+    steps = [("shellstart", "shell_start", {}), ("shims", "shims", {}), ("hooks", "hooks", {})]
+    if args.watch_secs and args.watch_secs > 0:
+        steps.append(("watch", "watch", {"secs": args.watch_secs}))
+    skipped, failed = [], False
+    for i, (name, key, kwargs) in enumerate(steps, 1):
+        title = MODULES[name][1]
+        print(f"\n==== 第 {i} 步：{title}")
+        mod = load(name)
+        if not mod:
+            print("（未安装，跳过）")
+            skipped.append(f"{title}：未安装")
+            continue
+        try:
+            section = mod.collect(**kwargs)
+        except Exception as e:  # noqa: BLE001
+            print("（出错，跳过：" + failure_text(e) + "）")
+            skipped.append(f"{title}：出错（{failure_text(e)}）")
+            failed = True  # a part that could not be measured is not the same as a part with nothing to report
+            continue
+        snap[key] = section
+        print(mod.render_text(section))
+
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    snap_path = os.path.join(out_dir, f"snapshot-{stamp}.json")
+    write_snapshot(snap_path, snap)
+
+    report_path = None
+    rep = load("report")
+    if not rep:
+        skipped.append("HTML 报告：未安装")
+    else:
+        paths = sorted(glob.glob(os.path.join(out_dir, "snapshot-*.json")))  # names sort by time -> a timeline
+        try:
+            snaps = load_snapshots(paths)
+            html = rep.render(snaps, title=None)
+            report_path = os.path.join(out_dir, "report.html")
+            with open(report_path, "w", encoding="utf-8") as fh:
+                fh.write(html)
+        except Exception as e:  # noqa: BLE001
+            skipped.append(f"HTML 报告：出错（{failure_text(e)}）")
+            report_path = None
+
+    print("\n==== 结论")
+    print(conclusion(snap))
+    print(f"这次的数据：{short(snap_path)}")
+    if report_path:
+        print(f"报告：{short(report_path)}")
+    if skipped:
+        print("跳过了：" + "；".join(skipped) + ("。出错的那几部分没有结论，不等于没问题。" if failed else ""))
+    print()
+    ss = snap.get("shell_start") or {}
+    print(next_steps(out_dir, report_path, ss.get("rc") or "~/.zshrc", ss.get("rc_found", True) is not False,
+                     todo=has_todo(snap) or bool(stuck_modes(ss))))
+    return EXIT_FAILED if stuck_modes(ss) or failed else EXIT_OK
+
+
+# ---------------------------------------------------------------- arguments
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        err(f"参数不对：{message}")
+        sys.exit(EXIT_USAGE)
+
+
+def positive_int(text):
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("要一个正整数") from None
+    if value <= 0:
+        raise argparse.ArgumentTypeError("要一个正整数")
+    return value
+
+
+def non_negative_int(text):
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("要一个不小于 0 的整数") from None
+    if value < 0:
+        raise argparse.ArgumentTypeError("要一个不小于 0 的整数")
+    return value
+
+
+def build_parser():
+    p = Parser(prog="spawn_audit.py", description="找出哪些配置让这台 Mac 频繁启动新进程（每个新进程安全软件都要检查一次），并验证改前改后行为一致。",
+               epilog="退出码：0 正常；compare 另有 1 = 只有没有终端的 shell 不同、2 = 终端窗口里也不同；"
+                      "3 = 这一部分没安装；4 = 没做完（超时、文件读不了等）；64 = 参数不对。")
+    sub = p.add_subparsers(dest="command", metavar="命令")
+    sub.required = True
+
+    s = sub.add_parser("shell", help="开一个 shell 时连带启动了多少程序，分别来自配置文件的哪一行")
+    s.add_argument("--rc", metavar="FILE", help="改测另一份配置（比如备份），代替 ~/.zshrc；其余启动文件照常")
+    s.add_argument("--label", metavar="TEXT", help="这次测量的名字（写进 JSON，报告里显示）")
+    s.add_argument("--json", metavar="FILE", help="把结果另存为快照 JSON")
+    s.set_defaults(func=cmd_shell)
+
+    s = sub.add_parser("compare", help="两份配置启动后的最终状态逐项对比（退出码 0 = 一致）")
+    s.add_argument("old_rc", metavar="OLD_RC", help="旧配置（比如改之前的备份）")
+    s.add_argument("new_rc", metavar="NEW_RC", nargs="?", help="新配置，默认是现在的 ~/.zshrc")
+    s.set_defaults(func=cmd_compare)
+
+    s = sub.add_parser("shims", help="python3 这类命令经过版本管理器的垫片脚本时，每调一次要启动多少程序")
+    s.add_argument("--json", metavar="FILE", help="把结果另存为快照 JSON")
+    s.set_defaults(func=cmd_shims)
+
+    s = sub.add_parser("hooks", help="Claude Code 钩子每次触发要启动多少程序（只读配置，不执行钩子）")
+    s.add_argument("--json", metavar="FILE", help="把结果另存为快照 JSON")
+    s.set_defaults(func=cmd_hooks)
+
+    s = sub.add_parser("watch", help="观察一段时间，看后台哪些程序在频繁启动新进程")
+    s.add_argument("--secs", type=positive_int, required=True, metavar="N", help="观察多少秒")
+    s.add_argument("--root", type=positive_int, metavar="PID", help="只看这个进程和它的子孙")
+    s.add_argument("--json", metavar="FILE", help="把结果另存为快照 JSON")
+    s.set_defaults(func=cmd_watch)
+
+    s = sub.add_parser("doctor", help="全套检查：测量、存快照、生成报告、告诉你下一步")
+    s.add_argument("--out", metavar="DIR", default=DEFAULT_OUT, help=f"快照和报告放在哪个目录（默认 {DEFAULT_OUT}）")
+    s.add_argument("--label", metavar="TEXT", help="这次测量的名字（比如「改前」「改后」）")
+    s.add_argument("--watch-secs", type=non_negative_int, default=0, metavar="N", help="顺便观察后台 N 秒（默认 0 = 不看）")
+    s.set_defaults(func=cmd_doctor)
+
+    s = sub.add_parser("lines", help="看配置文件的某几行（赋值的值和长串会被遮住，不会显示密钥）")
+    s.add_argument("file", metavar="FILE", help="配置文件，比如 ~/.zshrc")
+    s.add_argument("first", metavar="首行", type=positive_int, help="从第几行开始")
+    s.add_argument("last", metavar="末行", type=positive_int, nargs="?", help=f"到第几行（不写就只看一行；一次最多 {MAX_LINES} 行）")
+    s.set_defaults(func=cmd_lines)
+
+    s = sub.add_parser("report", help="把几份快照按给出的顺序排成时间线，生成一个 HTML 文件")
+    s.add_argument("snapshots", metavar="A.json", nargs="+", help="快照文件")
+    s.add_argument("-o", dest="output", metavar="report.html", required=True, help="输出的 HTML 文件")
+    s.add_argument("--title", metavar="T", help="报告标题")
+    s.set_defaults(func=cmd_report)
+    return p
+
+
+PATH_ARGS = ("out", "json", "output", "rc", "old_rc", "new_rc", "file")
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    for name in PATH_ARGS:  # a quoted "~/x" reaches us unexpanded; never create a directory literally named "~"
+        if getattr(args, name, None):
+            setattr(args, name, os.path.expanduser(getattr(args, name)))
+    if getattr(args, "snapshots", None):
+        args.snapshots = [os.path.expanduser(p) for p in args.snapshots]
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        ss = sys.modules.get("sa.shellstart")
+        if ss is not None:
+            ss.kill_all()  # the measured shells run in their own sessions: Ctrl-C does not reach them
+        err("已中断。")
+        return EXIT_INTERRUPTED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

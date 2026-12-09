@@ -1,0 +1,334 @@
+{
+  "schema": 1,
+  "tool_version": "0.1.0",
+  "created_at": "2026-12-09T09:30:00+08:00",
+  "label": "现在",
+  "machine": {
+    "os": "macOS 27.2",
+    "arch": "arm64",
+    "cores": 8,
+    "mem_gb": 16,
+    "zsh": "5.9"
+  },
+  "shell_start": {
+    "rc": "~/.zshrc",
+    "modes": [
+      {
+        "mode": "notty",
+        "total": 5,
+        "secs": 0.19,
+        "by_name": {
+          "zsh": 1,
+          "fnm": 1,
+          "security": 1,
+          "path_helper": 1,
+          "locale": 1
+        },
+        "by_line": [
+          {
+            "file": "~/.zshrc",
+            "line": 71,
+            "text": "autoload -Uz compinit && compinit",
+            "procs": {
+              "zsh": 1
+            },
+            "count": 1,
+            "cause": "self-fork",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 124,
+            "text": "eval \"$(fnm env --use-on-cd --shell zsh)\"",
+            "procs": {
+              "fnm": 1
+            },
+            "count": 1,
+            "cause": "per-shell-init",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 209,
+            "text": "export FOO_API_KEY=\"$(security …)\"",
+            "procs": {
+              "security": 1
+            },
+            "count": 1,
+            "cause": "secret-fetch",
+            "recipe": null
+          },
+          {
+            "file": "/etc/zprofile",
+            "line": 11,
+            "text": "eval `/usr/libexec/path_helper -s`",
+            "procs": {
+              "path_helper": 1
+            },
+            "count": 1,
+            "cause": "system-file",
+            "recipe": null
+          },
+          {
+            "file": "/etc/zshrc",
+            "line": 8,
+            "text": "if [[ \"$(locale LC_CTYPE)\" == *UTF-8* ]]; then",
+            "procs": {
+              "locale": 1
+            },
+            "count": 1,
+            "cause": "system-file",
+            "recipe": null
+          }
+        ],
+        "unattributed": 0
+      },
+      {
+        "mode": "tty",
+        "total": 11,
+        "secs": 0.27,
+        "by_name": {
+          "starship": 2,
+          "zsh": 4,
+          "fzf": 1,
+          "fnm": 1,
+          "security": 1,
+          "path_helper": 1,
+          "locale": 1
+        },
+        "by_line": [
+          {
+            "file": "~/.zshrc",
+            "line": 44,
+            "text": "[[ -n $TTY ]] && eval \"$(starship init zsh)\"",
+            "procs": {
+              "starship": 2
+            },
+            "count": 2,
+            "cause": "prompt-only",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 51,
+            "text": "[[ -n $TTY ]] && source \"$BREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh\"",
+            "procs": {
+              "zsh": 2
+            },
+            "count": 2,
+            "cause": "prompt-only",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 56,
+            "text": "[[ -n $TTY ]] && eval \"$(fzf --zsh)\"",
+            "procs": {
+              "fzf": 1,
+              "zsh": 1
+            },
+            "count": 2,
+            "cause": "prompt-only",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 71,
+            "text": "autoload -Uz compinit && compinit",
+            "procs": {
+              "zsh": 1
+            },
+            "count": 1,
+            "cause": "self-fork",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 124,
+            "text": "eval \"$(fnm env --use-on-cd --shell zsh)\"",
+            "procs": {
+              "fnm": 1
+            },
+            "count": 1,
+            "cause": "per-shell-init",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 209,
+            "text": "export FOO_API_KEY=\"$(security …)\"",
+            "procs": {
+              "security": 1
+            },
+            "count": 1,
+            "cause": "secret-fetch",
+            "recipe": null
+          },
+          {
+            "file": "/etc/zprofile",
+            "line": 11,
+            "text": "eval `/usr/libexec/path_helper -s`",
+            "procs": {
+              "path_helper": 1
+            },
+            "count": 1,
+            "cause": "system-file",
+            "recipe": null
+          },
+          {
+            "file": "/etc/zshrc",
+            "line": 8,
+            "text": "if [[ \"$(locale LC_CTYPE)\" == *UTF-8* ]]; then",
+            "procs": {
+              "locale": 1
+            },
+            "count": 1,
+            "cause": "system-file",
+            "recipe": null
+          }
+        ],
+        "unattributed": 0
+      }
+    ]
+  },
+  "shims": [
+    {
+      "cmd": "python3",
+      "manager": "pyenv",
+      "path": "~/.pyenv/shims/python3",
+      "procs": 84,
+      "ms": 432,
+      "direct": {
+        "path": "~/.pyenv/versions/3.12.2/bin/python3",
+        "procs": 1,
+        "ms": 30
+      },
+      "active": false,
+      "resolved": {
+        "path": "~/.local/pyenv-fast/bin/python3",
+        "procs": 1,
+        "ms": 34
+      },
+      "recipe": null
+    }
+  ],
+  "hooks": [
+    {
+      "event": "PostToolUse",
+      "matcher": "Edit|Write",
+      "source": "plugin:format-helper",
+      "script": "format.sh",
+      "interpreter": "bash",
+      "resolves_to": "/bin/bash",
+      "via_shim": false,
+      "est_procs": 1,
+      "recipe": null
+    },
+    {
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "source": "plugin:guard-kit",
+      "script": "guard.py",
+      "interpreter": "python3",
+      "resolves_to": "~/.local/pyenv-fast/bin/python3",
+      "via_shim": false,
+      "est_procs": 1,
+      "recipe": null
+    },
+    {
+      "event": "Stop",
+      "matcher": null,
+      "source": "~/.claude/settings.json",
+      "script": "~/.claude/hooks/notify.py",
+      "interpreter": "python3.12",
+      "resolves_to": "~/.pyenv/shims/python3.12",
+      "via_shim": true,
+      "est_procs": 84,
+      "recipe": "hook-absolute-interpreter"
+    },
+    {
+      "event": "SessionStart",
+      "matcher": "startup",
+      "source": "~/.claude/settings.json",
+      "script": "~/.claude/hooks/context.sh",
+      "interpreter": "zsh",
+      "resolves_to": "/bin/zsh",
+      "via_shim": false,
+      "est_procs": 1,
+      "recipe": null
+    },
+    {
+      "event": "Notification",
+      "matcher": null,
+      "source": "~/.claude/settings.json",
+      "script": "if",
+      "interpreter": null,
+      "resolves_to": null,
+      "via_shim": false,
+      "est_procs": null,
+      "recipe": null
+    }
+  ],
+  "watch": {
+    "secs": 300,
+    "total_new": 1420,
+    "seen": 1310,
+    "by_parent": [
+      {
+        "name": "launchd",
+        "count": 610,
+        "top_children": {
+          "mdworker_shared": 220,
+          "xpcproxy": 180,
+          "trustd": 40
+        },
+        "shells": []
+      },
+      {
+        "name": "node",
+        "count": 380,
+        "top_children": {
+          "git": 210,
+          "sh": 120,
+          "rg": 50
+        },
+        "shells": [
+          {
+            "flags": "-c",
+            "times": 120,
+            "procs_each": 1,
+            "interval_s": null
+          }
+        ]
+      },
+      {
+        "name": "sync-agent",
+        "count": 96,
+        "top_children": {
+          "stat": 60,
+          "sh": 36
+        },
+        "shells": []
+      },
+      {
+        "name": "MenuBarApp",
+        "count": 24,
+        "top_children": {
+          "zsh": 8,
+          "fnm": 4,
+          "security": 4,
+          "path_helper": 4,
+          "locale": 4
+        },
+        "shells": [
+          {
+            "flags": "-ilc",
+            "times": 4,
+            "procs_each": 5,
+            "interval_s": 75
+          }
+        ]
+      }
+    ]
+  }
+}

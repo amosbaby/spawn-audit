@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "tool_version": "0.1.0",
+  "created_at": "2026-12-10T10:00:00+08:00",
+  "label": "后台很忙",
+  "machine": {
+    "os": "macOS 27.2",
+    "arch": "arm64",
+    "cores": 8,
+    "mem_gb": 16,
+    "zsh": "5.9"
+  },
+  "watch": {
+    "secs": 180,
+    "total_new": 2400,
+    "seen": 2210,
+    "by_parent": [
+      {
+        "name": "agent-cli",
+        "count": 900,
+        "top_children": {
+          "zsh": 60,
+          "git": 500,
+          "rg": 200
+        },
+        "shells": [
+          {
+            "flags": "-ilc",
+            "times": 6,
+            "procs_each": 5,
+            "interval_s": 30
+          },
+          {
+            "flags": "-i -c",
+            "times": 3,
+            "procs_each": 4,
+            "interval_s": null
+          },
+          {
+            "flags": "-ic",
+            "times": 40,
+            "procs_each": 0,
+            "interval_s": 4
+          },
+          {
+            "flags": "-lc",
+            "times": 20,
+            "procs_each": 2,
+            "interval_s": 9
+          }
+        ]
+      },
+      {
+        "name": "idle-helper",
+        "count": 300,
+        "top_children": {
+          "zsh": 30
+        },
+        "shells": [
+          {
+            "flags": "-ic",
+            "times": 30,
+            "procs_each": 0,
+            "interval_s": 6
+          }
+        ]
+      },
+      {
+        "name": "login-only",
+        "count": 200,
+        "top_children": {
+          "zsh": 50,
+          "path_helper": 50
+        },
+        "shells": [
+          {
+            "flags": "-l",
+            "times": 50,
+            "procs_each": 1,
+            "interval_s": 3.6
+          }
+        ]
+      },
+      {
+        "name": "editor-a",
+        "count": 120,
+        "top_children": {
+          "zsh": 12
+        },
+        "shells": [
+          {
+            "flags": "-ilc",
+            "times": 12,
+            "procs_each": 3,
+            "interval_s": 15
+          }
+        ]
+      },
+      {
+        "name": "editor-b",
+        "count": 80,
+        "top_children": {
+          "zsh": 8
+        },
+        "shells": [
+          {
+            "flags": "--interactive -c",
+            "times": 8,
+            "procs_each": 2,
+            "interval_s": 22
+          }
+        ]
+      },
+      {
+        "name": "MenuBarApp",
+        "count": 24,
+        "top_children": {
+          "zsh": 4
+        },
+        "shells": [
+          {
+            "flags": "-ilc",
+            "times": 4,
+            "procs_each": 5,
+            "interval_s": 45
+          }
+        ]
+      },
+      {
+        "name": "plain",
+        "count": 10,
+        "top_children": {
+          "sh": 10
+        },
+        "shells": [
+          {
+            "flags": "",
+            "times": 10,
+            "procs_each": 0,
+            "interval_s": 18
+          }
+        ]
+      }
+    ]
+  }
+}

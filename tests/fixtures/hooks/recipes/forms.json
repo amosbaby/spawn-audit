@@ -1,0 +1,6 @@
+{
+  "before": "python3 ~/.claude/hooks/my_hook.py",
+  "inline": "py=\"$HOME/.pyenv/versions/3.12.2/bin/python3\"; [ -x \"$py\" ] || py=python3; exec \"$py\" \"$HOME/.claude/hooks/my_hook.py\"",
+  "wrapper": "$HOME/.claude/hooks/wrapper.sh",
+  "system": "/usr/bin/python3 ~/.claude/hooks/my_hook.py"
+}

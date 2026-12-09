@@ -1,0 +1,98 @@
+#!/bin/bash
+# Fast path for pyenv's python shims. Its directory goes on PATH ahead of $PYENV_ROOT/shims (install.sh prints the
+# line to add to your shell's start-up file, after the pyenv lines).
+#
+# Picks the interpreter by pyenv's own rule -- PYENV_VERSION, else the nearest .python-version above the working
+# directory, else $PYENV_ROOT/version -- with shell builtins only, then runs it directly: one process instead of the
+# dozens that `pyenv exec` starts. Anything that is not the plain case goes to the real shim (`slow`), so the answer is
+# pyenv's either way: system, several versions, PYENV_DIR, `-m pip` (pyenv's pip-rehash hook), a version that is not
+# installed, a version name that needs pyenv's fuller prefix rules.
+# Follows pyenv 2.6.27: libexec/pyenv-version-file, pyenv-version-file-read, pyenv-version-name, pyenv-latest, pyenv-exec.
+# python and python3.X next to this file are links to it: one per interpreter name in $PYENV_ROOT/shims.
+# After a pyenv upgrade or `pyenv install` run ../check.py: it compares this script with the real shim case by
+# case and names any interpreter shim that has no link here yet, and any link whose shim is gone.
+# To remove: delete the PATH line from your shell's start-up file and this directory; nothing else refers to it.
+prog=${0##*/}
+self=${0%/*}
+# pyenv's root as install.sh found it: pyenv's shims have it written into them too, so callers whose environment
+# lacks PYENV_ROOT (desktop apps) still get the right one. Read with a builtin: no extra process.
+root=
+[[ -r $self/../pyenv-root ]] && IFS= read -r root <"$self/../pyenv-root"
+[[ -n $root ]] || root=${PYENV_ROOT:-$HOME/.pyenv}
+
+slow() { # the real shim, with this directory off PATH so pyenv's `system` lookup cannot come back here
+	local IFS=: p= e
+	set -f
+	for e in $PATH; do
+		[[ $e -ef $self ]] || p=${p:+$p:}$e
+	done
+	export PATH=$p
+	[[ -x $root/shims/$prog && ! -d $root/shims/$prog ]] && exec "$root/shims/$prog" "$@"
+	# no shim of that name (pyenv moved, or the version behind a python3.X link was uninstalled): whatever comes
+	# next on PATH, as if this directory were not there
+	for e in $p; do
+		[[ -n $e && -x $e/$prog && ! -d $e/$prog ]] && exec "$e/$prog" "$@"
+	done
+	echo "$prog: command not found" >&2
+	exit 127
+}
+
+[[ -n $PYENV_DEBUG ]] && slow "$@"
+prev=
+for a in "$@"; do
+	[[ $prev == -m && $a == pip ]] && slow "$@"
+	prev=$a
+done
+
+v=$PYENV_VERSION
+if [[ -z $v ]]; then
+	[[ -n $PYENV_DIR ]] && slow "$@"
+	d=$PWD f=
+	while ! [[ $d =~ ^//[^/]*$ ]]; do
+		if [[ -f $d/.python-version ]]; then
+			f=$d/.python-version
+			break
+		fi
+		[[ -n $d ]] || break
+		d=${d%/*}
+	done
+	[[ -n $f ]] || f=$root/version
+	[[ -s $f ]] || slow "$@"
+	n=0
+	while IFS=$' \t\n\r' read -n 1024 -r w _ || [[ $w ]]; do
+		[[ -z $w || $w == \#* ]] && continue
+		v=$w
+		n=$((n + 1))
+	done <"$f"
+	[[ $n == 1 ]] || slow "$@"
+fi
+[[ $v == system || $v == .. || $v == *[/:]* || $v == python-* ]] && slow "$@"
+
+key() { # 3.12.2 -> fixed-width digits of components 2-4, the order pyenv-latest sorts by
+	local IFS=.
+	set -- $1
+	(($# <= 4)) || return 1
+	printf -v k '%06d%06d%06d' "$((10#${2:-0}))" "$((10#${3:-0}))" "$((10#${4:-0}))"
+}
+
+if [[ ! -d $root/versions/$v ]]; then # a prefix such as 3 or 3.12: the newest installed release under it
+	shopt -s nullglob
+	for c in "$root/versions/$v"-*; do slow "$@"; done
+	best= bestk=
+	for c in "$root/versions/$v".*; do
+		name=${c##*/}
+		[[ -d $c && ! -L $c && $name =~ ^[0-9]+(\.[0-9]+)*$ ]] || slow "$@"
+		key "$name" || slow "$@"
+		[[ $k == "$bestk" ]] && slow "$@"
+		if [[ -z $best || $k > $bestk ]]; then
+			best=$name bestk=$k
+		fi
+	done
+	[[ -n $best ]] || slow "$@"
+	v=$best
+fi
+
+bin=$root/versions/$v/bin
+[[ -x $bin/$prog && ! -d $bin/$prog ]] || slow "$@"
+export PYENV_ROOT=$root PYENV_VERSION=$v PATH=$bin:$PATH
+exec "$bin/$prog" "$@"

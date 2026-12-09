@@ -1,0 +1,17 @@
+{
+  "_comment": "Process table as a poller sees it. Every poll lists the processes beyond `base`: pid -> [name, ppid, argv]. A menu-bar app (barapp, pid 500) forks (still named barapp), execs zsh -ilc, which forks a subshell and runs security; 75 s later it does it again. A terminal's zsh (601) runs sleep. argv holds made-up command text that must never reach the output.",
+  "base": {"1": ["launchd", 0], "500": ["barapp", 1], "600": ["Terminal", 1], "601": ["zsh", 600]},
+  "polls": [
+    {"t": 0.0, "procs": {}},
+    {"t": 0.1, "procs": {"700": ["barapp", 500, ["/Applications/barapp", "--secret=FIXTURE_SECRET"]]}},
+    {"t": 0.2, "procs": {"700": ["zsh", 500, ["/bin/zsh", "-ilc", "export FIXTURE_TOKEN=abc; env"]],
+                         "701": ["zsh", 700, ["/bin/zsh", "-ilc", "export FIXTURE_TOKEN=abc; env"]]}},
+    {"t": 0.3, "procs": {"700": ["zsh", 500, ["/bin/zsh", "-ilc", "export FIXTURE_TOKEN=abc; env"]],
+                         "702": ["security", 700, ["security", "find-generic-password", "-w"]]}},
+    {"t": 75.1, "procs": {"800": ["zsh", 500, ["/bin/zsh", "-ilc", "printenv FIXTURE_TOKEN"]],
+                          "900": ["sleep", 601, ["sleep", "5"]]}},
+    {"t": 75.2, "procs": {"800": ["zsh", 500, ["/bin/zsh", "-ilc", "printenv FIXTURE_TOKEN"]],
+                          "801": ["ls", 800, ["ls", "/secret/dir"]], "900": ["sleep", 601, ["sleep", "5"]]}},
+    {"t": 75.3, "procs": {"900": ["sleep", 601, ["sleep", "5"]]}}
+  ]
+}

@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "tool_version": "0.1.0",
+  "created_at": "2026-12-09T17:00:00+08:00",
+  "label": "<b>\"引号\"</b> & 标签",
+  "machine": {
+    "os": "macOS 27.2",
+    "arch": "arm64",
+    "cores": 8,
+    "mem_gb": 16,
+    "zsh": "5.9"
+  },
+  "shell_start": {
+    "rc": "~/.zshrc",
+    "modes": [
+      {
+        "mode": "notty",
+        "total": 10,
+        "secs": 0.31,
+        "by_name": {
+          "<img src=x onerror=alert(1)>": 2,
+          "greet": 1,
+          "sh": 2,
+          "fnm": 1,
+          "path_helper": 1,
+          "zsh": 3
+        },
+        "by_line": [
+          {
+            "file": "~/.zshrc",
+            "line": 140,
+            "text": "alias hi=\"echo '<script>alert(1)</script>'\" && greet --name \"a&b\"",
+            "procs": {
+              "<img src=x onerror=alert(1)>": 2,
+              "greet": 1
+            },
+            "count": 3,
+            "cause": null,
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 150,
+            "text": "export PATH=\"$HOME/.local/bin:$HOME/bin:/opt/tools/a/very/long/path/segment/that/keeps/going/and/going/well/past/the/width/of/any/reasonable/screen/including/wide/desktop/monitors:$PATH\" && for d in one two three four five six seven eight nine ten; do [[ -d \"$HOME/.cache/$d\" ]] && source \"$HOME/.cache/$d/init.zsh\"; done",
+            "procs": {
+              "sh": 2
+            },
+            "count": 2,
+            "cause": null,
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 124,
+            "text": "eval \"$(fnm env --use-on-cd --shell zsh)\"",
+            "procs": {
+              "fnm": 1
+            },
+            "count": 1,
+            "cause": "per-shell-init",
+            "recipe": null
+          },
+          {
+            "file": "/etc/zprofile",
+            "line": 11,
+            "text": "eval `/usr/libexec/path_helper -s`",
+            "procs": {
+              "path_helper": 1
+            },
+            "count": 1,
+            "cause": "system-file",
+            "recipe": null
+          }
+        ],
+        "unattributed": 3
+      },
+      {
+        "mode": "tty",
+        "total": 7,
+        "secs": 0.36,
+        "by_name": {
+          "<img src=x onerror=alert(1)>": 2,
+          "greet": 1,
+          "sh": 2,
+          "fnm": 1,
+          "path_helper": 1
+        },
+        "by_line": [
+          {
+            "file": "~/.zshrc",
+            "line": 140,
+            "text": "alias hi=\"echo '<script>alert(1)</script>'\" && greet --name \"a&b\"",
+            "procs": {
+              "<img src=x onerror=alert(1)>": 2,
+              "greet": 1
+            },
+            "count": 3,
+            "cause": null,
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 150,
+            "text": "export PATH=\"$HOME/.local/bin:$HOME/bin:/opt/tools/a/very/long/path/segment/that/keeps/going/and/going/well/past/the/width/of/any/reasonable/screen/including/wide/desktop/monitors:$PATH\" && for d in one two three four five six seven eight nine ten; do [[ -d \"$HOME/.cache/$d\" ]] && source \"$HOME/.cache/$d/init.zsh\"; done",
+            "procs": {
+              "sh": 2
+            },
+            "count": 2,
+            "cause": null,
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 124,
+            "text": "eval \"$(fnm env --use-on-cd --shell zsh)\"",
+            "procs": {
+              "fnm": 1
+            },
+            "count": 1,
+            "cause": "per-shell-init",
+            "recipe": null
+          },
+          {
+            "file": "/etc/zprofile",
+            "line": 11,
+            "text": "eval `/usr/libexec/path_helper -s`",
+            "procs": {
+              "path_helper": 1
+            },
+            "count": 1,
+            "cause": "system-file",
+            "recipe": null
+          }
+        ],
+        "unattributed": 0
+      }
+    ]
+  },
+  "hooks": []
+}

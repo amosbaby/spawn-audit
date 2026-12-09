@@ -1,0 +1,22 @@
+{
+  "env": {"FAKE_API_KEY": "sk-fixture-not-a-real-secret-000000"},
+  "permissions": {"allow": ["Bash(ls)"]},
+  "enabledPlugins": {"wrapper@market": true, "off@market": false, "picked@synced": false},
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "Bash", "hooks": [
+        {"type": "command", "command": "python3 \"$HOME/.claude/hooks/guard.py\" --token FIXTURE_TOKEN_123"},
+        {"type": "prompt", "prompt": "not a command hook"}
+      ]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "/usr/bin/python3 -c 'print(1)'"}]}
+    ],
+    "SessionStart": [
+      {"hooks": [{"type": "command", "command": "if [ -n \"$X\" ]; then curl -s http://localhost:1 >/dev/null; fi"}]}
+    ],
+    "PostToolUse": [
+      {"matcher": "", "hooks": [{"type": "command", "command": "$HOME/.claude/hooks/run.js"}]}
+    ]
+  }
+}

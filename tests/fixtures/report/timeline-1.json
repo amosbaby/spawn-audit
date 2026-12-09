@@ -1,0 +1,393 @@
+{
+  "schema": 1,
+  "tool_version": "0.1.0",
+  "created_at": "2026-12-08T10:05:00+08:00",
+  "label": "最初",
+  "machine": {
+    "os": "macOS 27.2",
+    "arch": "arm64",
+    "cores": 8,
+    "mem_gb": 16,
+    "zsh": "5.9"
+  },
+  "shell_start": {
+    "rc": "~/.zshrc",
+    "modes": [
+      {
+        "mode": "notty",
+        "total": 211,
+        "secs": 2.41,
+        "by_name": {
+          "zsh": 96,
+          "sed": 24,
+          "grep": 19,
+          "awk": 12,
+          "tr": 9,
+          "sort": 7,
+          "uname": 5,
+          "ls": 4,
+          "cat": 4,
+          "basename": 3,
+          "bash": 15,
+          "readlink": 3,
+          "ps": 1,
+          "mkdir": 1,
+          "starship": 2,
+          "fzf": 1,
+          "zoxide": 1,
+          "fnm": 1,
+          "security": 1,
+          "path_helper": 1,
+          "locale": 1
+        },
+        "by_line": [
+          {
+            "file": "~/.zshrc",
+            "line": 38,
+            "text": "[ -s \"$NVM_DIR/nvm.sh\" ] && \\. \"$NVM_DIR/nvm.sh\"",
+            "procs": {
+              "zsh": 92,
+              "sed": 24,
+              "grep": 19,
+              "awk": 12,
+              "tr": 9,
+              "sort": 6,
+              "uname": 5,
+              "ls": 4,
+              "cat": 3,
+              "basename": 3
+            },
+            "count": 177,
+            "cause": "nvm-auto-use",
+            "recipe": "nvm-no-use"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 52,
+            "text": "eval \"$(pyenv init - --no-rehash)\"",
+            "procs": {
+              "bash": 15,
+              "readlink": 3,
+              "ps": 1,
+              "mkdir": 1,
+              "sort": 1
+            },
+            "count": 21,
+            "cause": "pyenv-init",
+            "recipe": "pyenv-init-static"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 88,
+            "text": "eval \"$(starship init zsh)\"",
+            "procs": {
+              "starship": 2
+            },
+            "count": 2,
+            "cause": "prompt-only",
+            "recipe": "tty-gate"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 91,
+            "text": "source \"$BREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh\"",
+            "procs": {
+              "zsh": 2
+            },
+            "count": 2,
+            "cause": "prompt-only",
+            "recipe": "tty-gate"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 95,
+            "text": "eval \"$(fzf --zsh)\"",
+            "procs": {
+              "fzf": 1,
+              "zsh": 1
+            },
+            "count": 2,
+            "cause": "prompt-only",
+            "recipe": "tty-gate"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 71,
+            "text": "autoload -Uz compinit && compinit",
+            "procs": {
+              "zsh": 1
+            },
+            "count": 1,
+            "cause": "self-fork",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 102,
+            "text": "eval \"$(zoxide init zsh)\"",
+            "procs": {
+              "zoxide": 1
+            },
+            "count": 1,
+            "cause": "tool-init-eval",
+            "recipe": "cache-init"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 124,
+            "text": "eval \"$(fnm env --use-on-cd --shell zsh)\"",
+            "procs": {
+              "fnm": 1
+            },
+            "count": 1,
+            "cause": "per-shell-init",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 208,
+            "text": "export NPM_TOKEN=\"$(cat …)\"",
+            "procs": {
+              "cat": 1
+            },
+            "count": 1,
+            "cause": "secret-fetch",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 209,
+            "text": "export FOO_API_KEY=\"$(security …)\"",
+            "procs": {
+              "security": 1
+            },
+            "count": 1,
+            "cause": "secret-fetch",
+            "recipe": null
+          },
+          {
+            "file": "/etc/zprofile",
+            "line": 11,
+            "text": "eval `/usr/libexec/path_helper -s`",
+            "procs": {
+              "path_helper": 1
+            },
+            "count": 1,
+            "cause": "system-file",
+            "recipe": null
+          },
+          {
+            "file": "/etc/zshrc",
+            "line": 8,
+            "text": "if [[ \"$(locale LC_CTYPE)\" == *UTF-8* ]]; then",
+            "procs": {
+              "locale": 1
+            },
+            "count": 1,
+            "cause": "system-file",
+            "recipe": null
+          }
+        ],
+        "unattributed": 0
+      },
+      {
+        "mode": "tty",
+        "total": 211,
+        "secs": 2.63,
+        "by_name": {
+          "zsh": 96,
+          "sed": 24,
+          "grep": 19,
+          "awk": 12,
+          "tr": 9,
+          "sort": 7,
+          "uname": 5,
+          "ls": 4,
+          "cat": 4,
+          "basename": 3,
+          "bash": 15,
+          "readlink": 3,
+          "ps": 1,
+          "mkdir": 1,
+          "starship": 2,
+          "fzf": 1,
+          "zoxide": 1,
+          "fnm": 1,
+          "security": 1,
+          "path_helper": 1,
+          "locale": 1
+        },
+        "by_line": [
+          {
+            "file": "~/.zshrc",
+            "line": 38,
+            "text": "[ -s \"$NVM_DIR/nvm.sh\" ] && \\. \"$NVM_DIR/nvm.sh\"",
+            "procs": {
+              "zsh": 92,
+              "sed": 24,
+              "grep": 19,
+              "awk": 12,
+              "tr": 9,
+              "sort": 6,
+              "uname": 5,
+              "ls": 4,
+              "cat": 3,
+              "basename": 3
+            },
+            "count": 177,
+            "cause": "nvm-auto-use",
+            "recipe": "nvm-no-use"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 52,
+            "text": "eval \"$(pyenv init - --no-rehash)\"",
+            "procs": {
+              "bash": 15,
+              "readlink": 3,
+              "ps": 1,
+              "mkdir": 1,
+              "sort": 1
+            },
+            "count": 21,
+            "cause": "pyenv-init",
+            "recipe": "pyenv-init-static"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 88,
+            "text": "eval \"$(starship init zsh)\"",
+            "procs": {
+              "starship": 2
+            },
+            "count": 2,
+            "cause": "prompt-only",
+            "recipe": "tty-gate"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 91,
+            "text": "source \"$BREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh\"",
+            "procs": {
+              "zsh": 2
+            },
+            "count": 2,
+            "cause": "prompt-only",
+            "recipe": "tty-gate"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 95,
+            "text": "eval \"$(fzf --zsh)\"",
+            "procs": {
+              "fzf": 1,
+              "zsh": 1
+            },
+            "count": 2,
+            "cause": "prompt-only",
+            "recipe": "tty-gate"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 71,
+            "text": "autoload -Uz compinit && compinit",
+            "procs": {
+              "zsh": 1
+            },
+            "count": 1,
+            "cause": "self-fork",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 102,
+            "text": "eval \"$(zoxide init zsh)\"",
+            "procs": {
+              "zoxide": 1
+            },
+            "count": 1,
+            "cause": "tool-init-eval",
+            "recipe": "cache-init"
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 124,
+            "text": "eval \"$(fnm env --use-on-cd --shell zsh)\"",
+            "procs": {
+              "fnm": 1
+            },
+            "count": 1,
+            "cause": "per-shell-init",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 208,
+            "text": "export NPM_TOKEN=\"$(cat …)\"",
+            "procs": {
+              "cat": 1
+            },
+            "count": 1,
+            "cause": "secret-fetch",
+            "recipe": null
+          },
+          {
+            "file": "~/.zshrc",
+            "line": 209,
+            "text": "export FOO_API_KEY=\"$(security …)\"",
+            "procs": {
+              "security": 1
+            },
+            "count": 1,
+            "cause": "secret-fetch",
+            "recipe": null
+          },
+          {
+            "file": "/etc/zprofile",
+            "line": 11,
+            "text": "eval `/usr/libexec/path_helper -s`",
+            "procs": {
+              "path_helper": 1
+            },
+            "count": 1,
+            "cause": "system-file",
+            "recipe": null
+          },
+          {
+            "file": "/etc/zshrc",
+            "line": 8,
+            "text": "if [[ \"$(locale LC_CTYPE)\" == *UTF-8* ]]; then",
+            "procs": {
+              "locale": 1
+            },
+            "count": 1,
+            "cause": "system-file",
+            "recipe": null
+          }
+        ],
+        "unattributed": 0
+      }
+    ]
+  },
+  "shims": [
+    {
+      "cmd": "python3",
+      "manager": "pyenv",
+      "path": "~/.pyenv/shims/python3",
+      "procs": 84,
+      "ms": 432,
+      "direct": {
+        "path": "~/.pyenv/versions/3.12.2/bin/python3",
+        "procs": 1,
+        "ms": 30
+      },
+      "active": true,
+      "resolved": {
+        "path": "~/.pyenv/shims/python3",
+        "procs": 84,
+        "ms": 432
+      },
+      "recipe": "pyenv-fast"
+    }
+  ]
+}

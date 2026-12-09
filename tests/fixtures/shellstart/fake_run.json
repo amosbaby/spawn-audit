@@ -1,0 +1,63 @@
+{
+ "wrapper_dir": "/tmp/sa-wrap",
+ "rc": "/home/u/.zshrc",
+ "root": 100,
+ "chunks": [
+  "\u001ezsh:0\u001d/tmp/sa-wrap/.zshenv:5\u001d100\u001d1.00\n\u001czshenv\u001d1\u001don\u001d100\u001d1.01\n\u001ezsh:0\u001d/etc/zprofile:11\u001d100\u001d1.02\n\u001czprofile\u001d1\u001don\u001d100\u001d1.04\n\u001a/home/u/.zshrc\u001d1\n+/home/u/.zshrc:3> FIXTURE_TOKEN=fixture-secret\n\u001e/tmp/sa-wrap/.zshrc:9\u001fzsh:0\u001d/home/u/.zshrc:12\u001d100\u001d1.10\n\u001e/tmp/sa-wrap/.zshrc:9\u001fzsh:0\u001d/home",
+  "/u/.zshrc:20\u001d100\u001d1.50\n\u001e/home/u/.zshrc:20\u001f/tmp/sa-wrap/.zshrc:9\u001fzsh:0\u001d/home/u/.nvm/nvm.sh:300\u001d105\u001d1.56\n\u001e/tmp/sa-wrap/.zshrc:9\u001fzsh:0\u001d/home/u/.zshrc:30\u001d100\u001d1.75\n\u001czshrc\u001d1\u001don\u001d100\u001d1.80\n\u001cend\u001d1\u001don\u001d100\u001d1.90\n"
+ ],
+ "seen": {
+  "103": {
+   "name": "envtool",
+   "ppid": 100,
+   "start": 0.95
+  },
+  "102": {
+   "name": "path_helper",
+   "ppid": 100,
+   "start": 1.03
+  },
+  "101": {
+   "name": "starship",
+   "ppid": 100,
+   "start": 1.12
+  },
+  "105": {
+   "name": "zsh",
+   "ppid": 100,
+   "start": 1.55
+  },
+  "106": {
+   "name": "sed",
+   "ppid": 105,
+   "start": 1.6
+  },
+  "108": {
+   "name": "cat",
+   "ppid": 106,
+   "start": 1.7
+  },
+  "107": {
+   "name": "git",
+   "ppid": 999,
+   "start": 1.65
+  }
+ },
+ "expected_lines": {
+  "/etc/zprofile:11": {
+   "path_helper": 1
+  },
+  "/home/u/.zshrc:12": {
+   "starship": 1
+  },
+  "/home/u/.zshrc:20": {
+   "zsh": 1,
+   "sed": 1,
+   "cat": 1
+  }
+ },
+ "expected_unattributed": {
+  "envtool": 1,
+  "git": 1
+ }
+}

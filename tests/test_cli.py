@@ -1,0 +1,378 @@
+import contextlib
+import glob
+import io
+import json
+import os
+import pwd
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import spawn_audit  # noqa: E402
+from sa import schema, shellstart, statecmp  # noqa: E402
+
+SCRIPT = os.path.join(ROOT, "scripts", "spawn_audit.py")
+FIX = os.path.join(ROOT, "tests", "fixtures", "cli")
+HOME = os.path.expanduser("~")
+MACHINE = {"os": "macOS 0", "arch": "arm64", "cores": 1, "mem_gb": 1, "zsh": "5.9"}
+
+
+def section():
+    with open(os.path.join(FIX, "shell_start.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def run(*argv):
+    out, errs = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(errs):
+        try:
+            code = spawn_audit.main(list(argv))
+        except SystemExit as e:
+            code = e.code
+    return code, out.getvalue(), errs.getvalue()
+
+
+@contextlib.contextmanager
+def missing(*names):
+    """Make `import sa.<name>` fail for the duration, as if the module were not installed."""
+    saved = {n: sys.modules.get("sa." + n) for n in names}
+    for n in names:
+        sys.modules["sa." + n] = None
+    try:
+        yield
+    finally:
+        for n, mod in saved.items():
+            if mod is None:
+                sys.modules.pop("sa." + n, None)
+            else:
+                sys.modules["sa." + n] = mod
+
+
+class FakeReport:
+    calls = []
+
+    @staticmethod
+    def render(snapshots, title=None):
+        FakeReport.calls.append([s.get("label") for s in snapshots])
+        return "<!DOCTYPE html><html><body>%d</body></html>" % len(snapshots)
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="sa-cli-test-")
+        self.patches = [mock.patch.object(shellstart, "machine_info", return_value=dict(MACHINE))]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_usage_errors_exit_64(self):
+        self.assertEqual(run()[0], 64)
+        self.assertEqual(run("nope")[0], 64)
+        self.assertEqual(run("watch")[0], 64)  # --secs is required
+        self.assertEqual(run("watch", "--secs", "0")[0], 64)
+        self.assertEqual(run("doctor", "--watch-secs", "-1")[0], 64)
+        self.assertEqual(run("report", "a.json")[0], 64)  # -o is required
+
+    def test_not_installed_exit_3(self):
+        for command, name in (("shims", "shims"), ("hooks", "hooks"), ("shell", "shellstart"), ("compare x", "statecmp")):
+            with self.subTest(command=command), missing(name):
+                code, _, errs = run(*command.split())
+                self.assertEqual(code, 3)
+                self.assertIn("还没有安装", errs)
+        with missing("watch"):
+            self.assertEqual(run("watch", "--secs", "1")[0], 3)
+        with missing("report"):
+            self.assertEqual(run("report", "a.json", "-o", os.path.join(self.tmp, "r.html"))[0], 3)
+
+    def test_shell_prints_and_writes_snapshot(self):
+        path = os.path.join(self.tmp, "sub", "s.json")
+        with mock.patch.object(shellstart, "collect", return_value=section()) as collect:
+            code, out, _ = run("shell", "--rc", "~/.zshrc.bak", "--label", "改前", "--json", path)
+        self.assertEqual(code, 0)
+        collect.assert_called_once_with(rc=os.path.expanduser("~/.zshrc.bak"), label="改前")  # ~ is expanded once, in main()
+        self.assertIn("应用起的 shell", out)
+        with open(path, encoding="utf-8") as fh:
+            snap = json.load(fh)
+        self.assertEqual(schema.validate(snap), [])
+        self.assertEqual(snap["label"], "改前")
+        self.assertEqual(snap["shell_start"], section())
+        self.assertNotIn(HOME, out)
+
+    def test_shell_missing_rc_exit_4(self):
+        code, _, errs = run("shell", "--rc", "/nonexistent/rc")
+        self.assertEqual(code, 4)
+        self.assertIn("找不到", errs)
+
+    def test_compare_exit_code_passthrough(self):
+        for code in (0, 1, 2, 4):
+            result = {"old": "a", "new": "b", "modes": [], "exit_code": code}
+            with self.subTest(code=code), mock.patch.object(statecmp, "compare", return_value=result) as compare:
+                self.assertEqual(run("compare", "old", "new")[0], code)
+                compare.assert_called_once_with("old", "new")
+        with mock.patch.object(statecmp, "compare", return_value={"old": "a", "new": "b", "modes": [], "exit_code": 0}) as c:
+            run("compare", "old")
+            c.assert_called_once_with("old", None)
+
+    def test_compare_missing_file_exit_4(self):
+        self.assertEqual(run("compare", "/nonexistent/old")[0], 4)
+
+    def test_module_error_exit_4(self):
+        with mock.patch.object(shellstart, "collect", side_effect=RuntimeError(HOME + "/x broke")):
+            code, out, errs = run("shell")
+        self.assertEqual(code, 4)
+        self.assertNotIn(HOME, errs)
+        self.assertIn("~/x broke", errs)
+
+    def test_watch_passes_secs_and_root(self):
+        fake = mock.Mock()
+        fake.collect.return_value = {"secs": 1, "total_new": 0, "seen": 0, "by_parent": []}
+        fake.render_text.return_value = "后台"
+        with mock.patch.object(spawn_audit, "load", return_value=fake):
+            self.assertEqual(run("watch", "--secs", "5", "--root", "123")[0], 0)
+            fake.collect.assert_called_with(secs=5, root=123)
+            self.assertEqual(run("watch", "--secs", "5")[0], 0)
+            fake.collect.assert_called_with(secs=5)
+
+    def test_doctor_with_missing_modules(self):
+        out_dir = os.path.join(self.tmp, "out")
+        os.makedirs(out_dir)
+        older = {"schema": 1, "tool_version": "0.1.0", "created_at": "2000-01-01T00:00:00+08:00", "label": "很早以前",
+                 "machine": MACHINE}
+        with open(os.path.join(out_dir, "snapshot-20000101-000000.json"), "w", encoding="utf-8") as fh:
+            json.dump(older, fh)
+        FakeReport.calls = []
+        with mock.patch.object(shellstart, "collect", return_value=section()), missing("shims", "hooks"), \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            code, out, _ = run("doctor", "--out", out_dir, "--label", "现在")
+        self.assertEqual(code, 0)
+        snaps = sorted(glob.glob(os.path.join(out_dir, "snapshot-*.json")))
+        self.assertEqual(len(snaps), 2)
+        with open(snaps[-1], encoding="utf-8") as fh:
+            snap = json.load(fh)
+        self.assertEqual(schema.validate(snap), [])
+        self.assertIn("shell_start", snap)
+        self.assertNotIn("shims", snap)
+        self.assertEqual(FakeReport.calls, [["很早以前", "现在"]])  # file names sort by time -> timeline
+        self.assertTrue(os.path.isfile(os.path.join(out_dir, "report.html")))
+        self.assertIn("跳过了：", out)
+        self.assertIn("未安装", out)
+        self.assertIn("应用起的（没有终端）每次连带启动 5 个程序，终端窗口里的每次 11 个", out)
+        # nothing in this snapshot carries a recipe: nobody is told to back up and edit a file
+        self.assertIn("现在没有标了改法的地方，不用改任何文件", out)
+        self.assertNotIn("cp -p", out)
+        self.assertNotIn("后台哪些程序", out)  # --watch-secs 0: no watch step
+        self.assertNotIn(HOME, out)
+
+    def test_doctor_with_something_to_change_says_how(self):
+        sec = section()
+        sec["modes"][0]["by_line"][0].update(cause="nvm-auto-use", recipe="nvm-no-use")
+        with mock.patch.object(shellstart, "collect", return_value=sec), missing("shims", "hooks"), \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            code, out, _ = run("doctor", "--out", os.path.join(self.tmp, "todo"), "--label", "现在")
+        self.assertEqual(code, 0)
+        self.assertIn("cp -p ~/.zshrc ~/.zshrc.bak-", out)
+        self.assertIn("compare ~/.zshrc.bak-", out)
+        self.assertNotIn("不用改任何文件", out)
+
+    def test_doctor_with_a_part_that_failed_exits_4(self):
+        from sa import shims
+
+        def boom(**_):
+            raise shims.LoginPathError("没拿到登录 shell 的 PATH：超时。这一步不下结论。")
+
+        with mock.patch.object(shellstart, "collect", return_value=section()), \
+                mock.patch.object(shims, "collect", side_effect=boom), missing("hooks"), \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            code, out, _ = run("doctor", "--out", os.path.join(self.tmp, "boom"), "--label", "现在")
+        self.assertEqual(code, 4)  # a part that could not be measured is not "nothing to report"
+        self.assertIn("没拿到登录 shell 的 PATH", out)
+        self.assertIn("出错的那几部分没有结论，不等于没问题", out)
+        self.assertEqual(len(glob.glob(os.path.join(self.tmp, "boom", "snapshot-*.json"))), 1)  # still written
+
+    def test_doctor_watch_step(self):
+        fake_watch = mock.Mock()
+        fake_watch.collect.return_value = {"secs": 3, "total_new": 0, "seen": 0, "by_parent": []}
+        fake_watch.render_text.return_value = "后台没有动静"
+        with mock.patch.object(shellstart, "collect", return_value=section()), missing("shims", "hooks", "report"), \
+                mock.patch.dict(sys.modules, {"sa.watch": fake_watch}):
+            code, out, _ = run("doctor", "--out", os.path.join(self.tmp, "o"), "--watch-secs", "3")
+        self.assertEqual(code, 0)
+        fake_watch.collect.assert_called_once_with(secs=3)
+        self.assertIn("后台没有动静", out)
+        self.assertIn("HTML 报告：未安装", out)
+
+    def stuck_section(self):
+        sec = section()
+        sec["modes"][1]["incomplete"] = True
+        return sec
+
+    def test_shell_incomplete_exit_4(self):
+        path = os.path.join(self.tmp, "s.json")
+        with mock.patch.object(shellstart, "collect", return_value=self.stuck_section()):
+            code, out, errs = run("shell", "--json", path)
+        self.assertEqual(code, 4)
+        self.assertIn("没量完", out)
+        self.assertIn("没量完", errs)
+        with open(path, encoding="utf-8") as fh:
+            self.assertIs(json.load(fh)["shell_start"]["modes"][1]["incomplete"], True)  # still written
+
+    def test_doctor_incomplete_exit_4_still_writes(self):
+        out_dir = os.path.join(self.tmp, "o")
+        FakeReport.calls = []
+        with mock.patch.object(shellstart, "collect", return_value=self.stuck_section()), missing("shims", "hooks"), \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            code, out, _ = run("doctor", "--out", out_dir)
+        self.assertEqual(code, 4)
+        self.assertEqual(len(glob.glob(os.path.join(out_dir, "snapshot-*.json"))), 1)
+        self.assertTrue(os.path.isfile(os.path.join(out_dir, "report.html")))
+        first = out.split("==== 结论\n", 1)[1].split("。", 1)[0]
+        self.assertIn("没量完", first)
+
+    def test_next_steps_follow_the_rc_really_read(self):
+        text = spawn_audit.next_steps(self.tmp, None, "~/.config/zsh/.zshrc")
+        self.assertIn("cp -p ~/.config/zsh/.zshrc ~/.config/zsh/.zshrc.bak-", text)
+        self.assertIn("compare ~/.config/zsh/.zshrc.bak-", text)
+        self.assertNotIn("cp -p ~/.zshrc ", text)
+        text = spawn_audit.next_steps(self.tmp, None, "~/.zshrc", rc_found=False)
+        self.assertIn("没有找到 shell 配置文件", text)
+        self.assertNotIn("cp -p", text)
+        self.assertNotIn("compare", text)
+
+    def test_doctor_without_rc(self):
+        sec = section()
+        sec["rc_found"] = False
+        with mock.patch.object(shellstart, "collect", return_value=sec), missing("shims", "hooks", "report"):
+            code, out, _ = run("doctor", "--out", os.path.join(self.tmp, "o"))
+        self.assertEqual(code, 0)
+        self.assertNotIn("cp -p", out)
+
+    def test_interrupt_kills_measured_shells(self):
+        with mock.patch.object(shellstart, "collect", side_effect=KeyboardInterrupt), \
+                mock.patch.object(shellstart, "kill_all") as kill_all:
+            code, _, errs = run("shell")
+        self.assertEqual(code, 130)
+        kill_all.assert_called_once_with()
+        self.assertIn("已中断", errs)
+
+    def test_report(self):
+        paths = []
+        for i, label in enumerate(("一", "二")):
+            path = os.path.join(self.tmp, f"{i}.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"schema": 1, "tool_version": "0", "created_at": "x", "label": label, "machine": MACHINE}, fh)
+            paths.append(path)
+        FakeReport.calls = []
+        out_html = os.path.join(self.tmp, "r", "report.html")
+        with mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            code, out, _ = run("report", paths[1], paths[0], "-o", out_html, "--title", "T")
+            self.assertEqual(code, 0)
+            self.assertEqual(FakeReport.calls, [["二", "一"]])  # the order given on the command line
+            self.assertTrue(os.path.isfile(out_html))
+            self.assertEqual(run("report", os.path.join(self.tmp, "missing.json"), "-o", out_html)[0], 4)
+
+
+def private_hits(text):
+    """Private bits found in text: the home directory, any /Users/<name>, the user name or host name as a word."""
+    hits = []
+    if HOME in text:
+        hits.append("home")
+    hits += re.findall(r"/Users/[^/\s\"']+", text)
+    for word in (pwd.getpwuid(os.getuid()).pw_name, socket.gethostname().split(".")[0]):
+        if len(word) > 1 and re.search(r"(?<![\w.-])" + re.escape(word) + r"(?![\w.-])", text):
+            hits.append("user or host name")
+    return hits
+
+
+class CliLiveTest(unittest.TestCase):
+    """Runs the real command (real shells) on this machine."""
+
+    def call(self, *args):
+        return subprocess.run([SCRIPT, *args], capture_output=True, text=True, timeout=600, cwd=ROOT)
+
+    def test_entry_point(self):
+        with open(SCRIPT, encoding="utf-8") as fh:
+            self.assertEqual(fh.readline().strip(), "#!/usr/bin/python3")
+        self.assertTrue(os.access(SCRIPT, os.X_OK))
+
+    def test_shell_json(self):
+        tmp = tempfile.mkdtemp(prefix="sa-cli-live-")
+        try:
+            path = os.path.join(tmp, "s.json")
+            p = self.call("shell", "--json", path)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertEqual(schema.validate(json.loads(text)), [])
+            self.assertEqual(private_hits(p.stdout + text), [])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_compare_self(self):
+        if not os.path.isfile(os.path.join(HOME, ".zshrc")):
+            self.skipTest("no ~/.zshrc")
+        p = self.call("compare", "~/.zshrc".replace("~", HOME), os.path.join(HOME, ".zshrc"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("退出码 0", p.stdout)
+
+
+
+class LinesCommandTest(unittest.TestCase):
+    """`lines` shows a config file a few lines at a time with values hidden."""
+
+    def run_cli(self, *argv):
+        return subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "spawn_audit.py"), *argv],
+                              capture_output=True, text=True, timeout=60)
+
+    def test_masks_values_and_numbers_lines(self):
+        with tempfile.TemporaryDirectory() as d:
+            rc = os.path.join(d, "zshrc.bak-test")
+            with open(rc, "w", encoding="utf-8") as f:
+                f.write("# note\nexport FOO_API_KEY=abc123secretvalue\neval \"$(starship init zsh)\"\n")
+            r = self.run_cli("lines", rc, "2", "3")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("abc123secretvalue", r.stdout)
+        self.assertIn("FOO_API_KEY=", r.stdout)
+        self.assertIn("starship init zsh", r.stdout)
+        self.assertEqual([line.split()[0] for line in r.stdout.splitlines()], ["2", "3"])
+
+    def test_refuses_a_whole_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            rc = os.path.join(d, ".zshrc")
+            open(rc, "w").close()
+            self.assertEqual(self.run_cli("lines", rc, "1", "500").returncode, 64)
+
+    def test_missing_file(self):
+        self.assertEqual(self.run_cli("lines", "/nonexistent/.zshrc", "1").returncode, 4)
+
+    def test_key_files_and_non_shell_files_are_refused_before_they_are_opened(self):
+        marker = "SYNTHETIC-CONTENT-9f3a"
+        with tempfile.TemporaryDirectory() as d:
+            names = [".env", ".env.local", "id_rsa", "credentials.json", "secrets.yaml", "server.pem", ".npmrc",
+                     ".npm_token", "settings.json", "notes.txt", "rc"]
+            for name in names:
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(marker + "\n")
+            os.symlink(os.path.join(d, ".npm_token"), os.path.join(d, "innocent.zsh"))  # a link to a key file
+            for name in names + ["innocent.zsh"]:
+                r = self.run_cli("lines", os.path.join(d, name), "1")
+                self.assertEqual(r.returncode, 64, name)
+                self.assertNotIn(marker, r.stdout + r.stderr, name)
+            for name in (".zshrc.bak-20260101-x", "aliases.zsh", ".zprofile", "plugin.bash"):
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write("setopt autocd\n")
+                self.assertEqual(self.run_cli("lines", os.path.join(d, name), "1").returncode, 0, name)
+
+
+if __name__ == "__main__":
+    unittest.main()
