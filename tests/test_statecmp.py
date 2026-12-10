@@ -458,5 +458,52 @@ class StateCompareKindsTest(unittest.TestCase):
         self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
 
 
+class StateCompareNoRcsTest(unittest.TestCase):
+    """A start-up file that stops zsh reading any later file (`setopt no_rcs` in ~/.zshenv) means the file being
+    compared was never read: the compare is not finished, and says no difference it did not measure. A synthetic home."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="sa-statecmp-norcs-")
+        self.addCleanup(shutil.rmtree, self.home, True)
+        patch = mock.patch.object(shellstart, "HOME", self.home)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def rc(self, name, text):
+        path = os.path.join(self.home, name)
+        with open(path, "w") as fh:
+            fh.write(text)
+        return path
+
+    def assert_unfinished(self, result):
+        self.assertEqual(result["exit_code"], 4, statecmp.render_text(result))
+        text = json.dumps(result, ensure_ascii=False) + statecmp.render_text(result)
+        for m in result["modes"]:
+            self.assertEqual(m["sections"], [])  # no difference is written down
+            self.assertIn("没有走到 .zshrc", m["error"])
+            self.assertIn("旧", m["error"])
+            self.assertIn("新", m["error"])
+        self.assertNotIn("ZDOTDIR", text)
+        self.assertNotIn("spawn-audit-", text)  # the wrapper's temporary directory is never in the output
+        self.assertNotIn("变了", text)
+
+    def test_a_file_that_zsh_never_reads_is_an_unfinished_compare(self):
+        self.rc(".zshenv", "setopt no_rcs\n")
+        rc = self.rc("a.zsh", "export A=1\n")
+        self.assert_unfinished(statecmp.compare(rc, rc))
+        self.assert_unfinished(statecmp.compare(rc, self.rc("b.zsh", "export A=2\n")))
+
+    def test_a_normal_start_is_not_affected_and_leaks_no_wrapper_path(self):
+        self.rc(".zshenv", "export FROM_ZSHENV=1\n")
+        rc = self.rc("a.zsh", "export A=1\n")
+        result = statecmp.compare(rc, rc)
+        self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
+        result = statecmp.compare(rc, self.rc("b.zsh", "export A=2\n"))
+        self.assertEqual(result["exit_code"], 2, statecmp.render_text(result))
+        text = json.dumps(result, ensure_ascii=False) + statecmp.render_text(result)
+        self.assertNotIn("spawn-audit-", text)
+        self.assertNotIn("ZDOTDIR", text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -316,7 +316,7 @@ def unreached_modes(section):
             if m.get("incomplete") is True and m.get("rc_not_reached") is True]
 
 
-NOT_REACHED = "启动没有走到 .zshrc（某个启动文件让 shell 提前结束了，或者以别的办法绕开了本工具的包装），数字只算到那一步，不能当作结果"
+NOT_REACHED = catalog.NOT_REACHED_WHY + "，数字只算到那一步，不能当作结果"
 HUNG = "shell 启动卡住，超时被终止，数字只是卡住之前的"
 
 

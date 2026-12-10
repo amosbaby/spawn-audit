@@ -83,4 +83,7 @@ RECIPES = {
     },
 }
 
+# Why a start that never read the .zshrc gives no result: said the same way by `shell` and by `compare`.
+NOT_REACHED_WHY = "启动没有走到 .zshrc（某个启动文件让 shell 提前结束了，或者以别的办法绕开了本工具的包装）"
+
 MODES = {"notty": "应用起的 shell（没有终端）", "tty": "终端窗口里的 shell"}

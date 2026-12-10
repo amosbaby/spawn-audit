@@ -269,7 +269,7 @@ class Wrapper:
                 # /etc/zshrc put HISTFILE under our ZDOTDIR; point it where a normal start would.
                 '[[ $HISTFILE == "$__sa_zd/.zsh_history" ]] && HISTFILE="$__sa_user_zd/.zsh_history"\n'
                 + RESTORE_USER_ZDOTDIR +
-                "typeset -g __sa_rc=" + rc_expr + "\n"
+                "typeset -g __sa_rc=" + rc_expr + " __sa_rc_reached=1\n"  # statecmp's probe looks for the second
                 "unset __sa_zd __sa_user_zd __sa_user_zd_set __sa_user_zd_type\n"
                 + rc_record +
                 '[[ -r $__sa_rc ]] && source "$__sa_rc"\n'

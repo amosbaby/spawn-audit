@@ -40,6 +40,9 @@ def _shown_text(text):
 
 
 END = "@@END"
+# Printed first by the probe, only if the wrapper's .zshrc ran (it is what reads the file being compared): a start that
+# never got there, say because ~/.zshenv has `setopt no_rcs`, did not read that file at all.
+REACHED = "@@rc-reached"
 
 # Parameters left out of the comparison. This is the only list of exclusions: it applies to exported variables
 # ("values") and to every other parameter ("params"), and each name is here for the reason next to it. The test for the
@@ -148,6 +151,7 @@ def probe_script(fd):
     their own perl; zsh waits for that process before it goes on, so the sections come out in order."""
     return r"""
 {
+(( ${+__sa_rc_reached} )) && print -r -- "%(reached)s"
 print -r -- "@@terminal"; [[ -n $TTY ]] && print -r -- yes || print -r -- no
 print -r -- "@@path"; print -r -- "$PATH"
 print -r -- "@@exported"; print -rl -- ${(ok)parameters[(R)*export*]}
@@ -206,7 +210,7 @@ print -r -- "@@fpath"; print -rl -- $fpath
 } >&%(fd)d 2>/dev/null
 print -r -- "%(end)s" >&%(fd)d
 """ % {"excluded": " ".join(EXCLUDED), "hooks": " ".join(HOOKS), "prompts": " ".join(PROMPTS), "digest": DIGEST,
-       "trap_digest": TRAP_DIGEST, "fd": fd, "end": END}
+       "trap_digest": TRAP_DIGEST, "fd": fd, "end": END, "reached": REACHED}
 
 
 def parse_probe(text):
@@ -244,8 +248,9 @@ def _normalise_path(text):
 
 def state(rc, tty):
     """Start zsh with rc read as ~/.zshrc and run the probe.
-    -> ({section: [lines]}, None), or (None, why): why is "timeout" (still running after START_SECS) or "exited" (the
-    shell ended and no probe output came back, e.g. the rc called exit before the probe ran). On a timeout or an interruption (Ctrl-C) the
+    -> ({section: [lines]}, None), or (None, why): why is "timeout" (still running after START_SECS), "exited" (the
+    shell ended and no probe output came back, e.g. the rc called exit before the probe ran) or "unreached" (the probe
+    ran but the wrapper never got to read the file: a start-up file such as `setopt no_rcs` stopped zsh before it). On a timeout or an interruption (Ctrl-C) the
     shell's whole session is killed."""
     r, w0 = os.pipe()
     # Not the pipe's own number: it is a low fd (3-9 are what start-up files use for their own logs and sockets), and
@@ -300,6 +305,8 @@ def state(rc, tty):
     text = chunks[0].decode("utf-8", "replace")
     if END not in text:
         return None, why
+    if REACHED not in text.split("\n"):
+        return None, "unreached"
     return parse_probe(text), None
 
 
@@ -344,6 +351,7 @@ def compare_states(old, new):
 # Why a start gave no state, by state()'s "why".
 FAILURE = {
     "timeout": "用{side}配置启动的 shell 在 {secs} 秒内没有结束，已结束它。可以再跑一次；一直这样就说明这份配置启动时卡住了",
+    "unreached": "用{side}配置启动的 shell：" + catalog.NOT_REACHED_WHY + "：要比较的那个文件根本没被读到，所以不输出任何差异",
     "exited": "用{side}配置启动的 shell，探针的输出没送回来：shell 已经退出，不是卡住。最常见的原因是它没等探针运行就退出了"
               "（这份配置或它 source 的文件里有 exit 或 exec，或者某条命令让 shell 退出了）；探针的输出被别处拿走了也会这样",
 }
@@ -369,8 +377,11 @@ def compare(old_rc, new_rc=None):
         (old, old_why), (new, new_why) = state(old_abs, tty), state(new_abs, tty)
         entry = {"mode": mode, "secs": round(time.monotonic() - t0, 1)}
         if old is None or new is None:
-            why = [FAILURE[w].format(side=side, secs=int(START_SECS))
-                   for side, w in (("旧", old_why), ("新", new_why)) if w]
+            if old_why and old_why == new_why:  # the same reason on both sides: said once
+                sides = [("旧、新", old_why)]
+            else:
+                sides = [(side, w) for side, w in (("旧", old_why), ("新", new_why)) if w]
+            why = [FAILURE[w].format(side=side, secs=int(START_SECS)) for side, w in sides]
             entry.update(same=False, error="；".join(why), sections=[])
         elif any(key not in state for state in (old, new) for key, _ in SECTIONS):
             # A section the probe never printed would read as "nothing on either side": a silent "same".
