@@ -32,7 +32,7 @@ What is hidden even when it would fit a class above
   word after `== != = =~` in a test;
 - anything that looks generated: upper-case, lower-case and digits together; 16 or more characters with letters and
   digits (except a lower-case name with one short number, like `powerlevel10k.zsh-theme`); 20 or more characters
-  that are not short words joined by `- _ .`; and, as before this rewrite, any run of 24 or more `[A-Za-z0-9_-]`;
+  that are not short words joined by `- _ .`; and any run of 24 or more `[A-Za-z0-9_-]`;
 - a path that contains token / secret / passw / credential;
 - everything after `<<<`, and after a heredoc delimiter;
 - the whole simple command when its first word is not a command name, and the whole line (indentation kept) when

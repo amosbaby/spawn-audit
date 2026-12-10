@@ -1236,7 +1236,7 @@ tbody th{font-weight:600}
 .procs{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12px;color:var(--ink2);overflow-wrap:anywhere}
 .badge{display:inline-block;font-size:12px;line-height:1.5;border-radius:999px;padding:1px 10px;text-decoration:none;white-space:normal}
 .badge.fix{background:var(--tint);color:var(--tint-ink);font-weight:600}
-.badge.keep,.badge.plain{border:1px solid var(--axis);color:var(--ink2)}
+.badge.keep{border:1px solid var(--axis);color:var(--ink2)}
 .badge.unk{border:1px solid var(--axis);color:var(--ink)}
 .badge.warn{background:var(--warn-bg);color:var(--warn);font-weight:600}
 .cards{display:grid;gap:16px}
@@ -1338,8 +1338,9 @@ tbody th{font-weight:600}
 @media (forced-colors:active){.fill{forced-color-adjust:none}}
 """
 
+_THEME_HASH_JS = r"/(?:^#|&)theme=(light|dark)\b/"  # #theme=dark / #theme=light in the address forces a theme
 _HEAD_JS = ("(function(){var d=document.documentElement;d.className+=' js';"
-            "var m=/(?:^#|&)theme=(light|dark)\\b/.exec(location.hash);if(m)d.setAttribute('data-theme',m[1]);})();")
+            "var m=" + _THEME_HASH_JS + ".exec(location.hash);if(m)d.setAttribute('data-theme',m[1]);})();")
 
 _JS = r"""
 (function(){
@@ -1347,7 +1348,7 @@ var d=document.documentElement,btn=document.getElementById('theme-btn');
 var names={auto:'跟随系统',light:'浅色',dark:'深色'},order=['auto','light','dark'];
 function setTheme(t){if(t==='auto')d.removeAttribute('data-theme');else d.setAttribute('data-theme',t);
  if(btn){btn.textContent='主题：'+names[t];btn.setAttribute('data-theme-mode',t);}}
-function fromHash(){var m=/(?:^#|&)theme=(light|dark)\b/.exec(location.hash);return m?m[1]:null;}
+function fromHash(){var m=@THEME_HASH@.exec(location.hash);return m?m[1]:null;}
 var cur=fromHash()||'auto';setTheme(cur);
 if(btn)btn.addEventListener('click',function(){cur=order[(order.indexOf(cur)+1)%order.length];setTheme(cur);});
 window.addEventListener('hashchange',function(){var t=fromHash();if(t){cur=t;setTheme(t);}});
@@ -1407,7 +1408,7 @@ def _page(title, header_meta, toc, body, footer):
         "</header><main>{body_hero}{toc}{body_rest}</main>{footer}</div>"
         '<div id="tip" role="tooltip" hidden></div><script>{js}</script></body></html>\n'
     ).format(title=esc(title), head_js=_HEAD_JS, css=css, meta=header_meta, toc=toc, body_hero=body[0],
-             body_rest=body[1], footer=footer, js=_JS)
+             body_rest=body[1], footer=footer, js=_JS.replace("@THEME_HASH@", _THEME_HASH_JS))
 
 
 def render(snapshots, title=None):

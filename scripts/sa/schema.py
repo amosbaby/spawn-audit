@@ -95,7 +95,7 @@ def _shell_start(errs, s):
             if not isinstance(row, dict):
                 errs.append(f"{where}.by_line[]: 应是对象")
                 continue
-            w = f"{where}.by_line[{row.get('file') if isinstance(row, dict) else '?'}:{row.get('line') if isinstance(row, dict) else '?'}]"
+            w = f"{where}.by_line[{row.get('file')}:{row.get('line')}]"
             _need(errs, w, row, "file", (str,))
             _need(errs, w, row, "line", (int,))
             _need(errs, w, row, "text", (str,))
