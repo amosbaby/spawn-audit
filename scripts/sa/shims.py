@@ -155,10 +155,6 @@ def login_info(timeout=LOGIN_TIMEOUT):
     return {"path": list(_login_cache["path"]), "roots": dict(_login_cache["roots"])}
 
 
-def login_path():
-    return login_info()["path"]
-
-
 def which(name, path_list):
     """First executable called `name` on the absolute entries of path_list (not resolved through links), or None.
     Relative entries (and `.`) are left out: what they find depends on where the caller happens to stand."""
@@ -274,7 +270,7 @@ def _run_once(argv, env, cwd, max_secs):
     p = subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
     try:
-        seen, _ = proctrack.track2(p.pid, max_secs, known, is_done=lambda: p.poll() is not None)
+        seen = proctrack.follow(p.pid, max_secs, known, is_done=lambda: p.poll() is not None).seen
         rc = p.wait(timeout=max_secs)
     except subprocess.TimeoutExpired:
         p.kill()  # our own child only

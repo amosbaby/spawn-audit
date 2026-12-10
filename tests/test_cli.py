@@ -141,7 +141,7 @@ class CliTest(unittest.TestCase):
         with mock.patch.object(shellstart, "collect", return_value=section()) as collect:
             code, out, _ = run("shell", "--rc", "~/.zshrc.bak", "--label", "改前", "--json", path)
         self.assertEqual(code, 0)
-        collect.assert_called_once_with(rc=os.path.expanduser("~/.zshrc.bak"), label="改前")  # ~ is expanded once, in main()
+        collect.assert_called_once_with(rc=os.path.expanduser("~/.zshrc.bak"))  # ~ is expanded once, in main()
         self.assertIn("应用起的 shell", out)
         with open(path, encoding="utf-8") as fh:
             snap = json.load(fh)

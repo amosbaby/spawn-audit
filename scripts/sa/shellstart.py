@@ -846,9 +846,8 @@ def measure_mode(mode, rc_abs, count_zdotdir, show_path, reader):
     return entry, trace.rc
 
 
-def collect(rc=None, label=None):
+def collect(rc=None):
     """Measure both ways of starting zsh. rc: another file to read instead of ~/.zshrc (e.g. a backup).
-    label is accepted for the common collect() interface; it belongs to the snapshot, not this section.
     -> the snapshot's shell_start section. Optional keys: rc_found (false when no .zshrc exists) and, per mode,
     incomplete (with rc_not_reached when the start never got to the .zshrc), background, trace_broken."""
     rc_abs = os.path.abspath(os.path.expanduser(rc)) if rc else None
@@ -872,10 +871,6 @@ def collect(rc=None, label=None):
     if not rc_found:
         section["rc_found"] = False
     return section
-
-
-def incomplete_modes(section):
-    return [m["mode"] for m in (section or {}).get("modes", []) if m.get("incomplete")]
 
 
 # ---------------------------------------------------------------- machine

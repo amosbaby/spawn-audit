@@ -218,8 +218,6 @@ def items(section, lines):
             if line:
                 key, _, digest = line.rpartition("\t")  # the digest is last and has no tab
                 out[key] = digest
-    elif section == "path":
-        out = {"PATH": "\n".join(lines)}
     else:
         for line in lines:
             if line:

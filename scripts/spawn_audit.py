@@ -156,7 +156,7 @@ def cmd_shell(args):
     if not mod:
         return not_installed("shellstart")
     try:
-        section = mod.collect(rc=args.rc, label=args.label)
+        section = mod.collect(rc=args.rc)
     except FileNotFoundError as e:
         err(str(e))
         return EXIT_FAILED

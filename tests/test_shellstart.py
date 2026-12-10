@@ -670,7 +670,7 @@ class ZdotdirLiveTest(unittest.TestCase):
         self.assertIn("没量完", text)
         self.assertIn("没有走到 .zshrc", text)
         self.assertNotIn("卡住", text)
-        self.assertEqual(shellstart.incomplete_modes(section), ["notty", "tty"])
+        self.assertEqual([m["mode"] for m in section["modes"] if m.get("incomplete")], ["notty", "tty"])
 
 
 class ShellStartLiveTest(unittest.TestCase):

@@ -140,36 +140,6 @@ def argv(pid):
         return []
 
 
-def track(root, max_secs=20.0, known=None):
-    """Poll as fast as possible until root and every descendant seen are gone. -> (last name seen per descendant pid, seconds)"""
-    known = set(known) if known is not None else pids()
-    tracked, alive, t0 = {}, {root}, time.time()
-    family = {root}
-    while time.time() - t0 < max_secs:
-        cur = pids()
-        fresh = sorted(cur - known)
-        known |= cur
-        for _ in (1, 2):  # second pass: a grandchild listed before its parent
-            for p in fresh:
-                if p in family:
-                    continue
-                i = info(p)
-                if i and i["ppid"] in family:
-                    family.add(p)
-                    alive.add(p)
-                    tracked[p] = i["name"]
-        for p in list(alive):
-            if p not in cur:
-                alive.discard(p)
-            elif p != root:
-                i = info(p)
-                if i:
-                    tracked[p] = i["name"]  # a fork shows the parent's name until it execs
-        if not alive:
-            break
-    return tracked, time.time() - t0
-
-
 def _done(is_done):
     if is_done is None:
         return False
@@ -193,7 +163,7 @@ def follow(root, max_secs=30.0, known=None, is_done=None, settle=None):
 
     settle: once the root has exited, stop as soon as no new descendant has appeared for this many seconds, even if
     some are still running (a background job left by a start-up file would otherwise keep us here until max_secs).
-    None waits for every descendant, as track2 always did.
+    None waits for every descendant.
     is_done: callable that says the root has exited (a root we started stays listed as a zombie until waited for)."""
     known = set(known) if known is not None else pids()
     seen, alive, family, t0 = {}, {root}, {root}, time.monotonic()
@@ -235,11 +205,3 @@ def follow(root, max_secs=30.0, known=None, is_done=None, settle=None):
     end = time.monotonic()
     return Follow(seen, end - t0, (root_end if root_end is not None else end) - t0, root_end is None and root in alive,
                   len(alive - {root}))
-
-
-def track2(root, max_secs=30.0, known=None, is_done=None):
-    """Like track, but keeps for every descendant its parent and when it was first seen (time.monotonic()).
-    is_done: callable that says the root has exited (a root we started stays listed as a zombie until waited for).
-    -> (seen, seconds). follow() gives the same plus whether the root finished in time."""
-    r = follow(root, max_secs, known, is_done)
-    return r.seen, r.secs

@@ -66,9 +66,10 @@ def render_text(section) -> str  # 终端里给人看的中文文本
 待办只在这里数一次（`recipes` 改法代号、`places` 涉及几处、`unknown` 没认出原因的进程数，另有两边都照说的 `head` / `note` 两句话），
 终端的「结论」和报告首屏都用它。`outside_rc` 的行不算待办。
 
-`proctrack.py`：`pids()`、`info(pid)`、`argv(pid)`、`start_time(pid)`、`track2(root, max_secs, known, is_done)`
-（返回 `(seen, life)`，`seen[pid] = {"name", "ppid", "t"}`）和 `follow(…)`（多返回每个进程的启动时间、主进程用时、
-是否超时、主进程退出后还在跑的进程数）。`shims.py`、`watch.py` 直接 import 它。
+`proctrack.py`：`pids()`、`info(pid)`、`argv(pid)`、`pgid(pid)`、`start_time(pid)` 和
+`follow(root, max_secs, known, is_done, settle)`：跟着一个进程和它的所有后代，返回 `seen`（`seen[pid] = {"name", "ppid", "t", "start"}`，
+`start` 是进程被创建的时刻，读不到时为 `None`）、一共跟了多久、主进程用时、是否超时、主进程退出后还在跑的进程数。
+`shellstart.py`（主要用户）、`shims.py`、`watch.py` 直接 import 它。
 
 `secretfiles.py` 是「按文件名拒绝打开」的唯一名单：`is_secret_file(path)`（密钥类文件，谁都不读）和
 `is_shell_file(path)`（`lines` 只肯显示的文件类型；链接的名字和它指向的文件的名字都要是）。
