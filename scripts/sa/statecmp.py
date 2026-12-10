@@ -25,11 +25,20 @@ import subprocess
 import threading
 import time
 
-from . import catalog
-from .shellstart import (HOME, MODES, TRACE_FD_MIN, ZSH, Wrapper, clean_env, finish, home_short, home_text, kill_session,
-                         spawn)
+from . import catalog, shellstart, tilde, tilde_text
+from .shellstart import MODES, TRACE_FD_MIN, ZSH, Wrapper, clean_env, finish, kill_session, spawn
 
 START_SECS = 90.0
+
+
+def _shown(path):
+    return tilde(path, shellstart.HOME)  # read at call time, so a patched shellstart.HOME applies here too
+
+
+def _shown_text(text):
+    return tilde_text(text, shellstart.HOME)
+
+
 END = "@@END"
 
 # Parameters left out of the comparison. This is the only list of exclusions: it applies to exported variables
@@ -296,9 +305,9 @@ def diff_path(old_lines, new_lines):
     old = [d for d in _normalise_path(":".join(old_lines)).split(":") if d]
     new = [d for d in _normalise_path(":".join(new_lines)).split(":") if d]
     removed = [d for d in old if d not in new]
-    added = [f"{home_text(d)}（排第 {i + 1} 位）" for i, d in enumerate(new) if d not in old]
+    added = [f"{_shown_text(d)}（排第 {i + 1} 位）" for i, d in enumerate(new) if d not in old]
     return {"key": "path", "title": TITLES["path"], "same": old == new, "old_n": len(old), "new_n": len(new),
-            "removed": [home_text(d) for d in removed], "added": added, "changed": [],
+            "removed": [_shown_text(d) for d in removed], "added": added, "changed": [],
             "reordered": [d for d in old if d in new] != [d for d in new if d in old]}
 
 
@@ -314,8 +323,8 @@ def diff_section(key, old_lines, new_lines):
     added = sorted(set(b) - set(a))
     changed = sorted(k for k in set(a) & set(b) if a[k] != b[k])
     row = {"key": key, "title": TITLES[key], "same": not (removed or added or changed), "old_n": len(a), "new_n": len(b),
-           "removed": [home_text(n) for n in removed], "added": [home_text(n) for n in added],
-           "changed": [home_text(n) for n in changed]}
+           "removed": [_shown_text(n) for n in removed], "added": [_shown_text(n) for n in added],
+           "changed": [_shown_text(n) for n in changed]}
     if key == "terminal":
         shown = {"yes": "有", "no": "无"}
         row["old_text"] = shown.get((old_lines or [""])[0], "?")
@@ -342,14 +351,14 @@ def compare(old_rc, new_rc=None):
     The default is ~/.zshrc, not "whatever .zshrc zsh reads": a ZDOTDIR set in ~/.zshenv is only known inside a
     started shell, and shellstart has no function that returns it. When ~/.zshrc is missing the message says so."""
     old_abs = os.path.abspath(os.path.expanduser(old_rc))
-    new_abs = os.path.abspath(os.path.expanduser(new_rc)) if new_rc else os.path.join(HOME, ".zshrc")
+    new_abs = os.path.abspath(os.path.expanduser(new_rc)) if new_rc else os.path.join(shellstart.HOME, ".zshrc")
     if not new_rc and not os.path.isfile(new_abs):
         raise FileNotFoundError("没有给第二个参数时默认比较 ~/.zshrc，这台机器上没有这个文件（zsh 配置可能放在 ZDOTDIR "
                                 "指定的目录里）。请把要比较的文件写成第二个参数：compare 旧文件 新文件")
     for path in (old_abs, new_abs):
         if not os.path.isfile(path):
-            raise FileNotFoundError("找不到要比较的配置文件：" + home_short(path))
-    result = {"old": home_short(old_abs), "new": home_short(new_abs), "modes": []}
+            raise FileNotFoundError("找不到要比较的配置文件：" + _shown(path))
+    result = {"old": _shown(old_abs), "new": _shown(new_abs), "modes": []}
     for mode in MODES:
         tty = mode == "tty"
         t0 = time.monotonic()

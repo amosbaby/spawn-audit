@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 import time
 
-from . import proctrack, shellstart
+from . import proctrack, shellstart, tilde
 
 CLEAN_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 LOGIN_TIMEOUT = 30.0
@@ -63,18 +63,6 @@ def family(name):
 
 def home():
     return os.path.expanduser("~")
-
-
-def tilde(path, home_dir=None):
-    """Home directory written as ~, so no user name ends up in the output."""
-    if path is None:
-        return None
-    h = (home_dir or home()).rstrip("/")
-    if path == h:
-        return "~"
-    if path.startswith(h + "/"):
-        return "~" + path[len(h):]
-    return path
 
 
 def clean_env(path=CLEAN_PATH):
@@ -335,7 +323,7 @@ def real_interpreter(shim, env, cwd):
 def _cost(path, m, home_dir):
     if not m:
         return None
-    out = {"path": tilde(path, home_dir), "procs": m["procs"], "ms": m["ms"]}
+    out = {"path": tilde(path, home_dir or home()), "procs": m["procs"], "ms": m["ms"]}
     if m.get("error"):
         out["error"] = m["error"]
     return out

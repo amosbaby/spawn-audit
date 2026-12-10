@@ -58,7 +58,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 
-from . import catalog, mask, proctrack, secretfiles
+from . import catalog, mask, proctrack, secretfiles, tilde
 
 HOME = os.path.expanduser("~")
 ZSH = "/bin/zsh"
@@ -81,22 +81,6 @@ EVENT = re.compile(rb"\x1e([^\x1a\x1c\x1d\x1e\n]*)\x1d([^\x1d\n]*)\x1d(\d+)\x1d(
 CHECKPOINT = re.compile(rb"\x1c(\w+)\x1d([01])\x1d(\w*)\x1d(\d+)\x1d([0-9.]+)\n")
 RC_RECORD = re.compile(rb"\x1a([^\x1d\n]*)\x1d([01])\n")
 MAX_PENDING = 1 << 20   # an unterminated record longer than this is garbage; drop it
-
-
-def home_short(path):
-    """Path with the home directory written as ~."""
-    if not path:
-        return path
-    if path == HOME:
-        return "~"
-    if path.startswith(HOME + "/"):
-        return "~" + path[len(HOME):]
-    return path
-
-
-def home_text(text):
-    """Any text with every occurrence of the home directory written as ~."""
-    return text.replace(HOME, "~") if text else text
 
 
 def clean_env(tty):
@@ -852,18 +836,18 @@ def collect(rc=None):
     incomplete (with rc_not_reached when the start never got to the .zshrc), background, trace_broken."""
     rc_abs = os.path.abspath(os.path.expanduser(rc)) if rc else None
     if rc_abs and not os.path.isfile(rc_abs):
-        raise FileNotFoundError("找不到要测的配置文件：" + home_short(rc_abs))
-    shown = {"rc": home_short(rc_abs) if rc_abs else "~/.zshrc"}
+        raise FileNotFoundError("找不到要测的配置文件：" + tilde(rc_abs, HOME))
+    shown = {"rc": tilde(rc_abs, HOME) if rc_abs else "~/.zshrc"}
 
     def show_path(path):
-        return shown["rc"] if rc_abs and path == rc_abs else home_short(path)
+        return shown["rc"] if rc_abs and path == rc_abs else tilde(path, HOME)
 
     reader, modes, rc_found = LineReader(), [], True
     with Wrapper(rc_abs) as zd:
         for mode in MODES:
             entry, rc_record = measure_mode(mode, rc_abs, zd if rc_abs else None, show_path, reader)
             if rc_record and not rc_abs:
-                shown["rc"] = home_short(rc_record[0])  # the file the shell really read (ZDOTDIR may move it)
+                shown["rc"] = tilde(rc_record[0], HOME)  # the file the shell really read (ZDOTDIR may move it)
                 rc_found = rc_record[1]
             modes.append(entry)
     set_recipes(modes, shown["rc"])

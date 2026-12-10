@@ -129,7 +129,7 @@ class ParseAndDiffTest(unittest.TestCase):
     def test_a_section_the_probe_did_not_print_is_not_a_silent_same(self):
         whole = dict(self.old)
         partial = {k: v for k, v in self.old.items() if k != "traps"}
-        with tempfile.TemporaryDirectory() as home, mock.patch.object(statecmp, "HOME", home):
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(shellstart, "HOME", home):
             old = os.path.join(home, "old.zsh")
             open(old, "w").close()
             with mock.patch.object(statecmp, "state", side_effect=[(whole, None), (partial, None)] * 2):
@@ -142,7 +142,7 @@ class ParseAndDiffTest(unittest.TestCase):
             statecmp.compare("/nonexistent/rc")
 
     def test_default_new_rc_missing_says_so(self):
-        with tempfile.TemporaryDirectory() as home, mock.patch.object(statecmp, "HOME", home):
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(shellstart, "HOME", home):
             old = os.path.join(home, "old.zsh")
             open(old, "w").close()
             with self.assertRaises(FileNotFoundError) as cm:

@@ -232,7 +232,7 @@ spawn_audit.py lines   FILE 首行 [末行]                                # 遮
   （Claude Code 的 Bash 工具就是这样起的）读的是 `~/.zprofile`、`~/.zlogin`，不提示。没带 `-i` 但标准输入是终端的 zsh
   也是交互式的，那是用户自己开的 shell，不在提示范围内。
 - 缺哪一段就没有那个键（比如只跑了 `shell`）。报告必须能处理任意子集。
-- 路径一律把家目录写成 `~`。
+- 路径一律把家目录写成 `~`（`sa.tilde` / `sa.tilde_text`，只有家目录本身和它里面的东西才换，`/Users/bobby` 不算在 `/Users/bob` 里）。
 
 ## 归因怎么做
 

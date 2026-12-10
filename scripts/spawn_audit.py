@@ -43,10 +43,7 @@ MODULES = {
 
 def short(path):
     """A path for output: absolute, with the home directory written as ~."""
-    path = os.path.abspath(path)
-    if path == HOME:
-        return "~"
-    return "~" + path[len(HOME):] if path.startswith(HOME + "/") else path
+    return sa.tilde(os.path.abspath(path), HOME)
 
 
 def err(text):
@@ -90,7 +87,7 @@ def failure_text(exc):
     """A one-line reason for an error inside a module, with the home directory written as ~."""
     if isinstance(exc, ModuleBroken):
         return str(exc)
-    text = str(exc).replace(HOME, "~").splitlines()[0][:200] if str(exc) else ""
+    text = sa.tilde_text(str(exc), HOME).splitlines()[0][:200] if str(exc) else ""
     return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 

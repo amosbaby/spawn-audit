@@ -147,12 +147,6 @@ class WrapperTest(unittest.TestCase):
         for name in ("zshenv", "zprofile", "zshrc"):
             self.assertIn("\x1c" + name, everything)  # a checkpoint after each start-up file
 
-    def test_home_short(self):
-        self.assertEqual(shellstart.home_short(HOME + "/.zshrc"), "~/.zshrc")
-        self.assertEqual(shellstart.home_short(HOME), "~")
-        self.assertEqual(shellstart.home_short("/etc/zshrc"), "/etc/zshrc")
-        self.assertEqual(shellstart.home_short(HOME + "x/.zshrc"), HOME + "x/.zshrc")
-
     def test_clean_env(self):
         self.assertEqual(sorted(shellstart.clean_env(False)), ["HOME", "LOGNAME", "PATH", "SHELL", "USER"])
         self.assertEqual(shellstart.clean_env(True)["TERM"], shellstart.TTY_TERM)

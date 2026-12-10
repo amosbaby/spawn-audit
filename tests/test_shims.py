@@ -183,13 +183,11 @@ class ShimsTest(FakeHome):
         finally:
             os.chdir(old)
 
-    def test_family_and_tilde(self):
+    def test_family(self):
         self.assertEqual(shims.family("/x/python3.12"), "python")
         self.assertEqual(shims.family("node"), "node")
         self.assertEqual(shims.family("bash"), "shell")
         self.assertIsNone(shims.family("weird"))
-        self.assertEqual(shims.tilde("/h/u/x", "/h/u"), "~/x")
-        self.assertEqual(shims.tilde("/h/ux", "/h/u"), "/h/ux")
 
 
 def pid_alive(pid):

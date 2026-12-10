@@ -19,7 +19,7 @@ import os
 import re
 import shlex
 
-from . import secretfiles, shims
+from . import secretfiles, shims, tilde
 
 # names we know how to start with a no-op call; versioned forms (python3.12, node22) are matched by family()
 INTERP_RE = re.compile(r"^(?:python(?:\d+(?:\.\d+)?)?|node|nodejs|ruby|perl|bun|deno|bash|sh|zsh|dash|ksh)$")
@@ -764,7 +764,7 @@ def collect(home_dir=None, cwd=None, path_list=None, roots=None):
                    # fixes the name it uses
                 recipe = "pyenv-fast" if shims.manager_of(where, h, roots) == "pyenv" else None
             row = {"event": event, "matcher": matcher, "source": source, "script": script,
-                   "interpreter": interp, "resolves_to": shims.tilde(where, h), "via_shim": via,
+                   "interpreter": interp, "resolves_to": tilde(where, h), "via_shim": via,
                    "est_procs": est, "recipe": recipe}
             if note:
                 row["note"] = note
