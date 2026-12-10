@@ -190,14 +190,14 @@ footer { margin-top: 80px; padding-top: 20px; border-top: 1px solid var(--grid);
 <main>
 
 <header class="hero">
-  <p class="eyebrow">会话复盘 · 2026-12-08 深夜 至 12-10 中午</p>
+  <p class="eyebrow">会话复盘 · 2026-12-08 深夜 至 12-10 下午</p>
   <h1>开一个 shell，<br>为什么要起 <span class="hl num">211</span> 个进程</h1>
-  <p class="lede">起因是前端 worktree 开得太多，装依赖时公司统一安装的安全软件跟着扫描，机器变慢。顺着「安全软件到底在忙什么」往下查，发现它最吃力的不是写文件，而是检查每一个新起的进程。而这台机器上，调一次 <code>python3</code>、触发一次钩子、后台应用每隔一两分钟起的一个 shell，都会连带起几十到两百个进程。逐项降下来之后，又把这套查法做成了给别人用的工具。</p>
+  <p class="lede">起因是前端 worktree 开得太多，装依赖时公司统一安装的安全软件跟着扫描，机器变慢。顺着「安全软件到底在忙什么」往下查，发现它最吃力的不是写文件，而是检查每一个新起的进程。而这台机器上，调一次 <code>python3</code>、触发一次钩子、后台应用不时起的一个 shell，都会连带起几十到两百个进程。逐项降下来之后，又把这套查法做成了给别人用的工具。</p>
 
   <div class="kpis">
     <div class="kpi"><div class="k-lab">应用在后台起一个 shell</div><div class="k-num">211<span class="to">→</span>5</div><div class="k-note">个进程。终端窗口里是 <span class="nw">211 → 11</span></div></div>
     <div class="kpi"><div class="k-lab">调一次 <span class="mono">python3</span></div><div class="k-num">84<span class="to">→</span>1</div><div class="k-note">个进程。耗时 <span class="nw">432 → 34 毫秒</span></div></div>
-    <div class="kpi"><div class="k-lab">一个插件钩子每触发一次</div><div class="k-num">127<span class="to">→</span>4</div><div class="k-note">个进程。每次工具调用都会触发</div></div>
+    <div class="kpi"><div class="k-lab">一个插件钩子每触发一次</div><div class="k-num">127<span class="to">→</span>4</div><div class="k-note">个进程。改文件、提交等时刻触发</div></div>
     <div class="kpi"><div class="k-lab">一个看门脚本每秒</div><div class="k-num">12<span class="to">→</span>1</div><div class="k-note">个进程。轮询间隔 <span class="nw">0.5 → 2 秒</span></div></div>
   </div>
 
@@ -212,7 +212,8 @@ footer { margin-top: 80px; padding-top: 20px; border-top: 1px solid var(--grid);
     <li><a href="#s7"><span class="no">07</span>逐项改</a></li>
     <li><a href="#s8"><span class="no">08</span>说错过的话</a></li>
     <li><a href="#s9"><span class="no">09</span>固化成工具</a></li>
-    <li><a href="#s10"><span class="no">10</span>还没解决的</a></li>
+    <li><a href="#s10"><span class="no">10</span>用法不对还是默认如此</a></li>
+    <li><a href="#s11"><span class="no">11</span>还没解决的</a></li>
   </ul>
 </header>
 
@@ -260,8 +261,8 @@ footer { margin-top: 80px; padding-top: 20px; border-top: 1px solid var(--grid);
       <p class="flow-lab">找：谁在起进程，各改成多少</p>
       <div class="flow-row">
         <div class="node"><b>常驻服务的看门脚本</b><span class="sm">0.5 秒轮询一次，每轮起几个进程</span><span class="big">12<span class="to">→</span>1 <span class="sm">个/秒</span></span></div>
-        <div class="node"><b>裸 <span class="mono">python3</span> 走版本管理器的垫片</b><span class="sm">钩子每次工具调用都触发</span><span class="big">84<span class="to">→</span>1 <span class="sm">个/次</span></span></div>
-        <div class="node"><b>菜单栏应用定时起一个完整 shell</b><span class="sm">每 75 或 150 秒一次，读整份 <span class="mono">.zshrc</span></span><span class="big">211<span class="to">→</span>5 <span class="sm">个/次</span></span></div>
+        <div class="node"><b>裸 <span class="mono">python3</span> 走版本管理器的垫片</b><span class="sm">钩子里用到，触发很频繁</span><span class="big">84<span class="to">→</span>1 <span class="sm">个/次</span></span></div>
+        <div class="node"><b>菜单栏应用定时起一个完整 shell</b><span class="sm">密集时每 75 或 150 秒一次，读整份 <span class="mono">.zshrc</span></span><span class="big">211<span class="to">→</span>5 <span class="sm">个/次</span></span></div>
       </div>
     </div>
   </div>
@@ -371,7 +372,7 @@ footer { margin-top: 80px; padding-top: 20px; border-top: 1px solid var(--grid);
     <p class="fig-n">快速入口按 pyenv 自己的规则选版本；遇到任何不寻常的情况（版本是 <span class="mono">system</span>、指定了多个版本、<span class="mono">-m pip</span>、版本没装……）就交回真垫片。用 65 个用例逐例对照两者的退出码和输出，全部一致。</p>
   </div>
 
-  <p>受影响最大的是 Claude Code 的钩子：每次工具调用都会触发，钩子里写裸 <code>python3</code> 就是每次 84 个以上。自己登记的钩子直接把解释器改成绝对路径；组织下发的插件钩子不能改，所以才需要快速入口。</p>
+  <p>受影响最大的是 Claude Code 的钩子：有的钩子每次 Bash 调用都会触发，钩子里写裸 <code>python3</code> 就是每次 84 个以上。自己登记的钩子直接把解释器改成绝对路径；组织下发的插件钩子不能改，所以才需要快速入口。</p>
 
   <h3>这一段走的四个弯路</h3>
   <div class="cards two">
@@ -386,9 +387,9 @@ footer { margin-top: 80px; padding-top: 20px; border-top: 1px solid var(--grid);
 <section id="s5">
   <div class="sec-h"><span class="no">05</span><h2>谁在后台不停起进程</h2></div>
   <p class="when">12-09 23:33</p>
-  <p>没做任何事时，在后台持续盯新进程，按父进程归类。结果：一个常驻的菜单栏应用每隔 75 或 150 秒用 <code>zsh -ilc '一行命令'</code> 跑一次（9 分半里 5 次），目的是借用户的登录 shell 环境执行命令。每跑一次，就把 <code>.zshrc</code> 完整走一遍。</p>
+  <p>没做任何事时，在后台持续盯新进程，按父进程归类。结果：一个常驻的菜单栏应用用 <code>zsh -ilc '一行命令'</code> 起 shell，观察的 9 分半里起了 5 次，间隔 75 或 150 秒，目的是借用户的登录 shell 环境执行命令。每跑一次，就把 <code>.zshrc</code> 完整走一遍。</p>
   <div class="note warn">第一次数出来是每次 <b>155</b> 个进程，少算了：跟踪是从半路开始的。从头跟是 <b>209 到 211</b> 个。计数前要先记下已有进程的基线，从第一刻跟起。</div>
-  <p>按这个频率推算（不是实测），改前每小时约 6700 个进程，改后约 160 个。</p>
+  <p>按这个频率推算（不是实测），改前每小时约 6700 个进程，改后约 160 个。事后发现它是一阵一阵的，这个数只适用于密集的时段（见第 10 节）。</p>
   <p>应用不归自己管，但它起的 shell 读的是自己的 <code>.zshrc</code>。所以下一步是把 211 个进程落到配置文件的具体行上。</p>
   <p>顺带确认了一件事：Claude Code 的 Bash 工具起的是登录但非交互的 shell，不读 <code>.zshrc</code>。<code>.zshrc</code> 的成本由新开的终端和会起 <code>zsh -i</code> 的程序承担。</p>
 </section>
@@ -436,7 +437,7 @@ footer { margin-top: 80px; padding-top: 20px; border-top: 1px solid var(--grid);
     </details>
   </div>
 
-  <div class="note"><b>177 个是白花的。</b>加载 <code>nvm.sh</code> 时默认会自动切到默认版本，而这台机器 nvm 下一个 node 版本都没装，默认别名指向一个不存在的版本，node 实际由另一个版本管理器提供。这 177 个进程什么也没换来。</div>
+  <div class="note"><b>177 个是白花的。</b>加载 <code>nvm.sh</code> 时默认会试着切到默认版本：先查当前的 node 是谁，再把默认别名解析成版本号。这台机器 nvm 下一个 node 版本都没装，默认别名指向一个没装的版本，解析完就返回了，连切换都没执行；node 实际由另一个版本管理器提供。这 177 个进程什么也没换来。</div>
 </section>
 
 <!-- ============================================================ 07 -->
@@ -488,11 +489,13 @@ footer { margin-top: 80px; padding-top: 20px; border-top: 1px solid var(--grid);
 <!-- ============================================================ 08 -->
 <section id="s8">
   <div class="sec-h"><span class="no">08</span><h2>说错过的话</h2></div>
-  <p>排查中有三处是先说错、后更正的。共同点：把预测当成了实测。</p>
+  <p>排查中有五处是先说错、后更正的。共同点：把预测或一小段观察当成了结论。后两处是事后追查根源时才发现的。</p>
   <div class="cards">
     <div class="card"><span class="tag">更正 1</span><b class="t">「装好快速入口，插件钩子会降到个位数」</b>重启后实测仍是约 127 个。要等补上 <span class="mono">python3.12</span> 这类名字才降到 4 个。</div>
     <div class="card"><span class="tag">更正 2</span><b class="t">「菜单栏应用每次起 155 个进程」</b>少算了，跟踪从半路开始。从头跟是 209 到 211 个。</div>
     <div class="card"><span class="tag">更正 3</span><b class="t">改配置时写的一行注释</b>把另一个工具在文件里的位置写错了。注释也要对照文件核实。</div>
+    <div class="card"><span class="tag">更正 4</span><b class="t">「菜单栏应用每隔 75 或 150 秒起一次 shell」</b>那只是观察的 9 分半。按天统计是一阵一阵的：有的日子一天两百多次，有的日子只有 1 次。</div>
+    <div class="card"><span class="tag">更正 5</span><b class="t">「钩子每次工具调用都会触发」</b>组织下发的那个插件只在改文件、提交、会话开始和结束等时刻触发。每次 Bash 调用都触发的是自己登记的钩子。</div>
   </div>
 </section>
 
@@ -538,13 +541,64 @@ footer { margin-top: 80px; padding-top: 20px; border-top: 1px solid var(--grid);
 
 <!-- ============================================================ 10 -->
 <section id="s10">
-  <div class="sec-h"><span class="no">10</span><h2>还没解决的</h2></div>
+  <div class="sec-h"><span class="no">10</span><h2>是用法不对，还是默认如此</h2></div>
+  <p class="when">12-10 下午，事后补查</p>
+  <p>排查完之后又专门查了一遍：这些进程数该算在谁头上。做法是在临时目录里分别搭出「健康的标准安装」和「这台机器的状态」，一次只变一个条件，数进程；再对照本机已装版本的源码和各工具的官方文档。</p>
+  <div class="fig">
+    <p class="fig-t">图 8　这台机器和健康的标准安装，各起多少进程</p>
+    <p class="fig-s">个 / 次。标准安装是在临时目录里搭出来量的。</p>
+    <ul class="legend"><li><i class="c1"></i>这台机器</li><li><i class="c2"></i>健康的标准安装</li></ul>
+    <ul class="bars">
+      <li><span class="lab">加载 nvm<small>标准：装了一个版本，默认别名写完整版本号</small></span><span class="pair">
+        <span class="track"><span class="bar" style="--v:0.492" tabindex="0" data-tip="加载 nvm · 这台机器：177 个"></span><span class="val">177</span></span>
+        <span class="track"><span class="bar b2" style="--v:1" tabindex="0" data-tip="加载 nvm · 健康的标准安装：360 个"></span><span class="val">360</span></span></span></li>
+      <li><span class="lab"><span class="mono">pyenv init</span><small>标准：官方文档的写法</small></span><span class="pair">
+        <span class="track"><span class="bar" style="--v:0.058" tabindex="0" data-tip="pyenv init · 这台机器：21 个"></span><span class="val">21</span></span>
+        <span class="track"><span class="bar b2" style="--v:0.147" tabindex="0" data-tip="pyenv init · 健康的标准安装：53 个"></span><span class="val">53</span></span></span></li>
+      <li><span class="lab"><span class="mono">python3</span> 经垫片<small>标准：全局版本写完整版本号</small></span><span class="pair">
+        <span class="track"><span class="bar" style="--v:0.233" tabindex="0" data-tip="python3 经垫片 · 这台机器：84 个"></span><span class="val">84</span></span>
+        <span class="track"><span class="bar b2" style="--v:0.083" tabindex="0" data-tip="python3 经垫片 · 健康的标准安装：30 个"></span><span class="val">30</span></span></span></li>
+    </ul>
+    <p class="fig-n">前两项标准安装反而更多。只有垫片这一项，这台机器因为全局版本写成前缀 <span class="mono">3</span> 多出 54 个。</p>
+  </div>
+  <div class="note"><b>主要不是配置写错了，是这些工具默认如此。</b>211 个里约 187 个来自工具的默认行为或官方文档的原句，18 个来自这台机器的状态（PATH 上另有一个 node），6 个来自自己的写法。按标准装法只会更多：各项实测值相加（没有整体跑过），开一次 shell 是 430 到 650 个。</div>
+  <div class="fig">
+    <p class="fig-t">表 2　每处来源算在谁头上</p>
+    <p class="fig-s">根源对照的是本机已装版本的源码。</p>
+    <div class="tbl-wrap"><table>
+        <thead><tr><th>来源</th><th>算在谁头上</th><th>根源</th></tr></thead>
+        <tbody>
+          <tr><td>加载 nvm，177 个</td><td>工具默认</td><td>加载完默认要查当前 node、解析默认别名、再切版本。这台机器解析完别名就返回了，所以比健康安装还少</td></tr>
+          <tr><td><span class="mono">pyenv init</span>，21 个</td><td>工具默认</td><td>原写法不做 rehash，已经比官方写法省</td></tr>
+          <tr><td>其余 10 处，13 个</td><td>11 个是官方文档的原句或系统文件，2 个是自己写的</td><td>提示符、补全、目录跳转这类工具，官方给的就是每次开 shell 起进程的写法</td></tr>
+          <tr><td><span class="mono">python3</span> 经垫片，84 个</td><td>30 个工具默认，54 个是自己的选择</td><td>全局版本写的是前缀 <span class="mono">3</span>。前缀要靠一串管道解析成具体版本，约 27 个进程，一次调用里要解析两遍</td></tr>
+          <tr><td>菜单栏应用起 shell，每次 211 个</td><td>应用自己的设计</td><td>它把登录 shell 的环境只缓存 1 分钟，过期后再用到就重起一次，没有开关</td></tr>
+          <tr><td>组织下发的插件钩子，当时记的约 127 个</td><td>插件自己的设计，被垫片放大</td><td>包装脚本每次先试跑一次解释器问版本，再正式跑一次，等于过两遍垫片</td></tr>
+          <tr><td>看门脚本，每秒约 12 个</td><td>自己这边的选择</td><td>0.5 秒的轮询间隔是当初给这台机器单独写脚本时定的</td></tr>
+        </tbody>
+    </table></div>
+  </div>
+  <h3>算在自己头上的三处</h3>
+  <ul class="plain">
+    <li>换用另一个版本管理器之后，nvm 那一段没从 <code>.zshrc</code> 里删掉，177 个全是白花的。</li>
+    <li>pyenv 的全局版本写成了前缀。这是 pyenv 文档自己举的用法，没提代价。</li>
+    <li>看门脚本的 0.5 秒。</li>
+  </ul>
+  <h3>运行环境是放大器</h3>
+  <p>这些工具都按「起一个进程很便宜」来设计。没有逐进程检查的安全软件时，211 个进程估计只是零点几秒的延迟（估算，没有实测）；在这台机器上每个进程要多花 4 到 64 毫秒 CPU。</p>
+  <h3>频率比单次的个数更要紧</h3>
+  <p>按另一个工具给每个交互式 shell 留下的时间戳统计，菜单栏应用起 shell 是一阵一阵的：有的日子一天两百多次，有的日子只有 1 次。按速率估算，最密的时段它也只让安全软件多用约 1% 个核，解释不了常驻的 1.7 到 2.3 个核。当时速率更高的是别的来源：看门脚本一小时四万多个进程，还有后台巡检和钩子。</p>
+</section>
+
+<section id="s11">
+  <div class="sec-h"><span class="no">11</span><h2>还没解决的</h2></div>
   <ul class="plain">
     <li>安全软件常驻的 1.7 到 2.3 个核里，约 1.1 个核和能数到的事件（起进程、开文件等）对不上。要看清来源需要 root 权限，没有做。</li>
     <li>改完之后安全软件的常驻 CPU 降了多少，没量。进程数降了是实测的，「机器因此快了多少」没有数字。</li>
     <li>内存超配换页这个原因没有处理。</li>
-    <li>每小时 6700 → 160 个进程是按频率推算的，不是实测。</li>
-    <li>加载 nvm 那一行在整体里是 177 个，单独拿出来量是 159 个，差别没有细查。</li>
+    <li>每小时 6700 → 160 个进程是按密集时段的频率推算的，不是实测。菜单栏应用里是谁在周期性地要环境、为什么只在某些时段，没查到。</li>
+    <li>插件钩子当时记的是每次约 127 个，事后单独量它的包装脚本是约 168 个，为什么对不上没有追。</li>
+    <li>第 10 节里的耗时和 CPU 占用都是估算；按天的统计只做了一遍，没有复核。</li>
     <li>spawn-audit 只在这一台机器（Apple 芯片、zsh 5.9、pyenv）上实测过，没在别人的机器上走过；遮盖对「写成普通单词的口令」无能为力，钩子里认不出解释器的不下结论。</li>
   </ul>
   <div class="note"><b>能带走的几条：</b>起进程比文件操作贵得多；版本管理器的垫片每次调用要起几十个进程；<code>eval "$(X init)"</code> 这类写法每次开 shell 都要起进程；改 PATH 要重启应用；预测之后一定要实测。具体的 211、177、84 这些数只属于这台机器。</div>

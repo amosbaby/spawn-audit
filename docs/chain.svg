@@ -58,10 +58,10 @@
   <text x="44" y="479" class="n">12 → 1 <tspan class="u">个 / 秒</tspan></text>
   <rect class="panel" x="334" y="402" width="292" height="94" rx="9"/>
   <text x="350" y="427" class="b">裸 <tspan class="m">python3</tspan> 走版本管理器的垫片</text>
-  <text x="350" y="447" class="s">钩子每次工具调用都触发</text>
+  <text x="350" y="447" class="s">钩子里用到，触发很频繁</text>
   <text x="350" y="479" class="n">84 → 1 <tspan class="u">个 / 次</tspan></text>
   <rect class="panel" x="640" y="402" width="292" height="94" rx="9"/>
   <text x="656" y="427" class="b">后台应用定时起一个完整 shell</text>
-  <text x="656" y="447" class="s">每 75 或 150 秒一次，读整份 <tspan class="m">.zshrc</tspan></text>
+  <text x="656" y="447" class="s">密集时每 75 或 150 秒一次，读整份 <tspan class="m">.zshrc</tspan></text>
   <text x="656" y="479" class="n">211 → 5 <tspan class="u">个 / 次</tspan></text>
 </svg>
