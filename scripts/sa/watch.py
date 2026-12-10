@@ -4,7 +4,6 @@ to the ancestor that already existed when watching began, and pick out the shell
 Only names, parent links and first-seen times are kept. For shells, the options (arguments starting with `-`, such as
 `-ilc`) are kept as well; every other argument is dropped on the spot. No environment is read.
 """
-import ctypes
 import os
 import re
 import time
@@ -50,14 +49,6 @@ def estimate_total(p0, p1, seen_in_order):
     k = drops[0]
     before, after = seq[:k], seq[k:]
     return max(before) - p0 + (p1 - min(after)), False
-
-
-def _pgid(pid):
-    """Process group of a process, from the same libproc record proctrack reads; None if unreadable."""
-    s = proctrack.Short()
-    if proctrack.lp.proc_pidinfo(pid, 13, 0, ctypes.byref(s), ctypes.sizeof(s)) <= 0:
-        return None
-    return s.pgid
 
 
 def shell_flags(args):
@@ -123,7 +114,7 @@ def observe(secs, interval=0.05, pt=proctrack, clock=time.monotonic, sleep=time.
     their group, so such a process was started by something that had already exited. pgid(pid) is how the group
     is read; without it (a scripted process table) nothing is marked."""
     if pgid is None and pt is proctrack:
-        pgid = _pgid
+        pgid = proctrack.pgid
     base = {}
     for p in pt.pids():
         i = pt.info(p)

@@ -11,7 +11,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from sa import schema, watch
+from sa import proctrack, schema, watch
 
 FIX = os.path.join(ROOT, "tests", "fixtures", "watch", "events.json")
 SECRETS = ("FIXTURE_SECRET", "FIXTURE_TOKEN", "find-generic-password", "/secret/dir", "printenv", "--secret")
@@ -190,6 +190,14 @@ class WatchTest(unittest.TestCase):
 
 
 class LiveWatchTest(unittest.TestCase):
+    def test_pgid_reads_the_process_group(self):
+        self.assertEqual(proctrack.pgid(os.getpid()), os.getpgrp())
+        self.assertIsNone(proctrack.pgid(2 ** 30))
+
+    def test_pgid_without_libproc_is_none(self):
+        with mock.patch.object(proctrack, "lp", None):
+            self.assertIsNone(proctrack.pgid(os.getpid()))
+
     def test_collect_machine(self):
         """20 processes started during the window must all be in the machine-wide total; being our own
         descendants, none of them may show up in the per-parent breakdown."""

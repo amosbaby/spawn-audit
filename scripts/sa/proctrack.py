@@ -79,6 +79,20 @@ def info(pid):
             return None
 
 
+def pgid(pid):
+    """Process group of a live pid, or None."""
+    if lp is None:
+        return None
+    with _lock:
+        try:
+            s = Short()
+            if lp.proc_pidinfo(int(pid), PROC_PIDT_SHORTBSDINFO, 0, ctypes.byref(s), ctypes.sizeof(s)) <= 0:
+                return None
+            return s.pgid
+        except (OSError, ValueError, OverflowError):
+            return None
+
+
 class BsdInfo(ctypes.Structure):
     # struct proc_bsdinfo (sys/proc_info.h); only the start time is read
     _fields_ = [("flags", ctypes.c_uint32 * 12), ("comm", ctypes.c_char * 16), ("name", ctypes.c_char * 32),
