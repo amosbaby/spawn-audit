@@ -949,7 +949,7 @@ def render_text(section, max_lines=12):
             else:
                 where = "从某个启动文件起"
             out.append(f"  注意：这份配置改了跟踪设置（DEBUG trap 或 DEBUG_BEFORE_CMD），{where}的归因不可靠，"
-                       "那之后出现的程序都算在「没能对应」里。")
+                       "那之后出现的程序都算在「没对到具体行」里。")
         rows = m["by_line"]
         if rows:
             out.append("  按配置文件里的行（多的在前）：")
@@ -963,6 +963,6 @@ def render_text(section, max_lines=12):
             out.append(f"    其余 {len(rows) - max_lines} 行合计 {rest} 个")
         if m["unattributed"]:
             why = "上面说的跟踪设置被改之后出现的、" if broken else ""
-            out.append(f"  另有 {m['unattributed']} 个没能对应到具体某一行（{why}/etc/zshenv 带出的——它在记录开始之前执行，"
+            out.append(f"  另有 {m['unattributed']} 个没对到具体行（{why}/etc/zshenv 带出的——它在记录开始之前执行，"
                        "或两次运行之间的正常波动）。")
     return "\n".join(out)

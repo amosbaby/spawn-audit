@@ -397,7 +397,7 @@ class SectionTest(unittest.TestCase):
         self.assertIn("终端窗口里的 shell", text)
         self.assertIn("~/.zshrc:12", text)
         self.assertIn("改法：只在有终端时加载提示符、高亮和按键绑定", text)
-        self.assertIn("另有 2 个没能对应到具体某一行", text)
+        self.assertIn("另有 2 个没对到具体行", text)
         self.assertIn("/etc/zshenv", text)  # says what the trace cannot see
         self.assertIn("不记命令内容", text)
         self.assertNotIn("spawn", text.lower())
