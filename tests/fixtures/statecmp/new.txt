@@ -35,5 +35,17 @@ RPROMPT	p0
 @@completions
 compdef	1
 git	_git
+@@process
+umask	u1-changed
+cwd	c1
+@@limits
+ulimit -n	l1
+@@zstyle
+zstyle menu #a1b2c3	z1-changed
+@@traps
+@@params
+HISTSIZE	q1-changed
+KEYTIMEOUT	q2
+SA_EXTRA	q3
 @@END
 trailing noise after the end marker

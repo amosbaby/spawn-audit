@@ -5,7 +5,7 @@
 动手前先读 `safety.md`。每一节的改动都要先备份、一次只改一类、改完跑验证，不一致就恢复备份。下面「验证」里反复出现的三个命令：
 
 - `zsh -n ~/.zshrc`：只查语法，不执行。没有输出、退出码 0 算对。
-- `scripts/spawn_audit.py compare ~/.zshrc.bak-<日期> ~/.zshrc`：比较改前改后 shell 启动完的最终状态（PATH、变量、别名、函数、选项、按键、提示符、补全等），有终端和没终端两种方式各比一次。退出码 0 = 一致。第一次用之前先跑 `compare ~/.zshrc ~/.zshrc`，确认自己和自己比是一致的。
+- `scripts/spawn_audit.py compare ~/.zshrc.bak-<日期> ~/.zshrc`：比较改前改后 shell 启动完的最终状态（PATH、变量、别名、函数、选项、按键、提示符、补全、umask、当前目录、`ulimit -a`、`zstyle`、`trap` 等），有终端和没终端两种方式各比一次。退出码 0 = 比较的这些项一致（没比的项输出里列出了）。第一次用之前先跑 `compare ~/.zshrc ~/.zshrc`，确认自己和自己比是一致的。
 - `scripts/spawn_audit.py shell`：重新数进程，看那一行还在不在、总数降了多少。
 
 改动只对之后启动的程序生效。终端开新窗口即可；桌面应用要重启后再确认（见 `safety.md`）。

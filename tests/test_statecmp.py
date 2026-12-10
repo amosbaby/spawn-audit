@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import pwd
@@ -72,9 +73,15 @@ class ParseAndDiffTest(unittest.TestCase):
         self.assertTrue(rows["aliases"]["same"])
         self.assertTrue(rows["completions"]["same"])
         self.assertEqual(rows["prompts"]["changed"], ["PROMPT"])  # only which prompt changed, no text
+        self.assertEqual(rows["process"]["changed"], ["umask"])
+        self.assertTrue(rows["limits"]["same"])
+        self.assertEqual(rows["zstyle"]["changed"], ["zstyle menu #a1b2c3"])
+        self.assertEqual(rows["traps"]["removed"], ["trap EXIT"])
+        self.assertEqual((rows["params"]["changed"], rows["params"]["added"]), (["HISTSIZE"], ["SA_EXTRA"]))
         self.assertNotIn("old_text", rows["prompts"])
         dumped = json.dumps(rows, ensure_ascii=False)
-        for content in ("d2-changed", "f3-changed", "b1-changed", "b3", "h1-changed", "p1-changed"):  # digests
+        for content in ("d2-changed", "f3-changed", "b1-changed", "b3", "h1-changed", "p1-changed", "u1-changed",
+                        "z1-changed", "q1-changed"):  # digests
             self.assertNotIn(content, dumped)
 
     def test_exit_codes(self):
@@ -105,12 +112,30 @@ class ParseAndDiffTest(unittest.TestCase):
         script = statecmp.probe_script(7)
         self.assertIn(">&7", script)
         self.assertIn(statecmp.END, script)
-        # no redirection into a file: only the inherited fd and /dev/null
+        # no redirection into a file: only the inherited fd and /dev/null (and the process substitution that digests
+        # the traps: the shell's own `trap` output goes to that perl, whose output goes to the fd)
         for target in re.findall(r">\|?\s*([^&\s][^\s]*)", script):
-            self.assertEqual(target, "/dev/null")
-        self.assertEqual(script.count("/usr/bin/perl"), 1)  # all content is digested inside the shell, by one perl
+            self.assertIn(target, ("/dev/null", ">(/usr/bin/perl"))
+        self.assertEqual(script.count("/usr/bin/perl"), 2)  # all content is digested inside the shell: one perl for
+        # the rows, one for the traps (a subshell does not have the shell's own EXIT trap to show)
         for raw in ("bindkey -L", "${(V)PROMPT}"):  # no binding or prompt text goes out as it is
             self.assertNotIn(raw, script)
+
+    def test_exit_0_says_only_what_was_compared(self):
+        self.assertNotIn("没有改变 shell 的行为", statecmp.MEANING[0])
+        self.assertIn("比较的这些项", statecmp.MEANING[0])
+        self.assertIn(statecmp.NOT_COMPARED, statecmp.MEANING[0])
+
+    def test_a_section_the_probe_did_not_print_is_not_a_silent_same(self):
+        whole = dict(self.old)
+        partial = {k: v for k, v in self.old.items() if k != "traps"}
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(statecmp, "HOME", home):
+            old = os.path.join(home, "old.zsh")
+            open(old, "w").close()
+            with mock.patch.object(statecmp, "state", side_effect=[(whole, None), (partial, None)] * 2):
+                result = statecmp.compare(old, old)
+        self.assertEqual(result["exit_code"], 4)
+        self.assertIn("trap", result["modes"][0]["error"])
 
     def test_missing_file(self):
         with self.assertRaises(FileNotFoundError):
@@ -317,6 +342,76 @@ class StateCompareZdotdirTest(unittest.TestCase):
         old = self.write("old.zsh", "[[ -n $FROMPROFILE ]] || alias missing=1\n")
         new = self.write("new.zsh", "\n")
         result = statecmp.compare(old, new)
+        self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
+
+
+class StateCompareKindsTest(unittest.TestCase):
+    """Every kind of state the probe compares: a difference in it must be found, in both ways of starting. A
+    synthetic home, so the result does not depend on the machine's own start-up files."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="sa-statecmp-home-")
+        self.addCleanup(shutil.rmtree, self.home, True)
+        patch = mock.patch.object(shellstart, "HOME", self.home)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def rc(self, name, text):
+        path = os.path.join(self.home, name)
+        with open(path, "w") as fh:
+            fh.write(text)
+        return path
+
+    def assert_found(self, old_text, new_text, key, expect, field="changed"):
+        """compare two rc files; both modes must report `expect` in `field` of section `key`, and exit non-zero."""
+        result = statecmp.compare(self.rc("old.zsh", old_text), self.rc("new.zsh", new_text))
+        self.assertEqual(result["exit_code"], 2, statecmp.render_text(result))
+        for m in result["modes"]:
+            self.assertIsNone(m["error"], m)
+            row = by_key(m["sections"])[key]
+            self.assertFalse(row["same"], (m["mode"], key))
+            self.assertIn(expect, row[field], (m["mode"], key))
+        return result
+
+    def test_umask(self):
+        self.assert_found("umask 022\n", "umask 077\n", "process", "umask")
+
+    def test_working_directory(self):
+        self.assert_found("\n", "cd /\n", "process", "cwd")
+
+    def test_resource_limits(self):
+        self.assert_found("\n", "ulimit -n 64\n", "limits", "ulimit -n")
+
+    def test_zstyle(self):
+        result = self.assert_found("zstyle ':completion:*' menu no\n", "zstyle ':completion:*' menu select\n",
+                                   "zstyle", "zstyle menu #" + hashlib.sha256(b"':completion:*'").hexdigest()[:6])
+        self.assertNotIn(":completion", json.dumps(result, ensure_ascii=False) + statecmp.render_text(result))
+
+    def test_exit_trap(self):
+        self.assert_found("\n", "trap 'echo bye' EXIT\n", "traps", "trap EXIT", field="added")
+        self.assert_found("trap 'echo bye' EXIT\n", "trap 'echo other' EXIT\n", "traps", "trap EXIT")
+        self.assert_found("\n", "trap 'echo hup' HUP\n", "traps", "trap HUP", field="added")
+
+    def test_unexported_parameters(self):
+        self.assert_found("HISTSIZE=1000\n", "HISTSIZE=1\n", "params", "HISTSIZE")
+        self.assert_found("\n", "SA_PLAIN=1\n", "params", "SA_PLAIN", field="added")
+        self.assert_found("SA_LIST=(a 'b c')\n", "SA_LIST=(a b c)\n", "params", "SA_LIST")
+        self.assert_found("typeset -A SA_MAP=(k v)\n", "typeset -A SA_MAP=(k w)\n", "params", "SA_MAP")
+
+    def test_term_is_compared(self):
+        self.assert_found("export TERM=xterm-256color\n", "export TERM=dumb\n", "values", "TERM")
+
+    def test_no_value_reaches_the_output(self):
+        secret = "zqSynthPlainSecret96"
+        result = self.assert_found("SA_PLAIN=" + secret + "\n", "SA_PLAIN=other\ntrap 'echo " + secret + "' EXIT\n",
+                                   "params", "SA_PLAIN")
+        self.assertNotIn(secret, json.dumps(result, ensure_ascii=False) + statecmp.render_text(result))
+
+    def test_a_file_compared_with_itself_is_identical(self):
+        rc = self.rc("all.zsh", "umask 077\ncd /\nulimit -n 64\nzstyle ':completion:*' menu select\n"
+                                "trap 'echo bye' EXIT\ntrap 'echo hup' HUP\nHISTSIZE=7\nSA_LIST=(a 'b c')\n"
+                                "typeset -A SA_MAP=(k v z y)\nexport TERM=dumb\n")
+        result = statecmp.compare(rc, rc)
         self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
 
 

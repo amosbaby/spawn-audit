@@ -2,12 +2,14 @@
 and on a pseudo-terminal (as a terminal window starts it).
 
 Compared, section by section: PATH, exported names, a digest of each exported value, aliases, functions, options, key
-bindings, line-editor widgets, hook functions, prompts, fpath and completions.
+bindings, line-editor widgets, hook functions, prompts, fpath, completions, and the state a start-up file can change
+without exporting anything: umask and the working directory, `ulimit -a`, `zstyle -L`, `trap`, and every other
+parameter (name and a digest of the value). NOT_COMPARED lists what is left out, and the exit-0 conclusion says so.
 
 What leaves the shell: names only (exported variables, options, widgets) and directories (PATH, fpath). Everything
 that is content (variable values, alias and function definitions, what a key is bound to, the hook lists, the
-prompts, which completion function a command uses) is digested inside the shell by a single perl process and only
-"name<TAB>sha256" reaches this process. A key binding's name is its keymap and key sequence (e.g. main "^R").
+prompts, which completion function a command uses, ulimit lines, zstyle and trap code) is digested inside the shell by
+perl and only "name<TAB>sha256" reaches this process. A key binding's name is its keymap and key sequence (e.g. main "^R").
 Differences are reported as names (added / removed / changed); PATH as directories added / removed / reordered.
 
 The probe output reaches us through a pipe inherited as an extra fd, never through a file, so nothing of it is ever
@@ -29,23 +31,71 @@ from .shellstart import HOME, MODES, ZSH, Wrapper, clean_env, finish, home_short
 START_SECS = 90.0
 END = "@@END"
 
-# Values that differ between any two starts of the same file (random session keys, per-shell directories, the
-# terminal device) are normalised or left out so that comparing a file with itself always reports no difference.
-VOLATILE = ("_", "SHLVL", "PWD", "OLDPWD", "TERM", "ZDOTDIR", "STARSHIP_SESSION_KEY", "FNM_MULTISHELL_PATH", "PATH")
+# Parameters left out of the comparison. This is the only list of exclusions: it applies to exported variables
+# ("values") and to every other parameter ("params"), and each name is here for the reason next to it. The test for the
+# list is that a file compared with itself is identical, in both ways of starting. TERM and PWD are not in it: both
+# sides are started with the same terminal type and directory, so a difference can only come from the configuration.
+EXCLUDED = {
+    # zsh gives them a new value on every start or every read
+    "_": "last argument of the previous command",
+    "SHLVL": "shell nesting level",
+    "OLDPWD": "set by whatever cd happened to run during the start",
+    "RANDOM": "random number",
+    "SRANDOM": "random number",
+    "SECONDS": "seconds since the shell started",
+    "EPOCHSECONDS": "the time",
+    "EPOCHREALTIME": "the time",
+    "epochtime": "the time",
+    "TTYIDLE": "seconds since the terminal was last used",
+    "sysparams": "holds the pid of the shell",
+    "zsh_scheduled_events": "absolute time at which each `sched` event runs",
+    # tools that give every shell their own random name or directory
+    "STARSHIP_SESSION_KEY": "random key starship picks for every shell",
+    "FNM_MULTISHELL_PATH": "per-shell directory fnm creates, named with the pid and a timestamp",
+    # tables filled by whatever the start happened to run, or by when a background job finished
+    "commands": "command hash: a command is added when something looks it up",
+    "userdirs": "~user directories, added when something expands one",
+    "jobstates": "background jobs of this shell, and whether they have finished yet",
+    "jobtexts": "background jobs of this shell",
+    "jobdirs": "background jobs of this shell",
+    # the file the configuration was read from is the one thing that is meant to differ between the two sides
+    "functions_source": "the file each function was defined in",
+    "dis_functions_source": "the file each disabled function was defined in",
+    # compared in a section of their own (or the same information as another parameter)
+    "PATH": "compared entry by entry in its own section",
+    "path": "the array form of PATH",
+    "fpath": "compared in its own section",
+    "parameters": "names of all parameters, which this section lists itself",
+    "aliases": "compared in its own section",
+    "galiases": "compared in its own section",
+    "saliases": "compared in its own section",
+    "functions": "compared in its own section",
+    "options": "compared in its own section",
+    "widgets": "compared in its own section",
+    "keymaps": "compared in the key bindings section",
+}
 NORMALISE = r"s{/dev/ttys\d+}{/dev/ttys*}g; s{fnm_multishells/\d+_\d+}{fnm_multishells/*}g;"
 # One perl for all content. Input lines from the probe:
 #   S<TAB>section            start of a section: printed as "@@section"
 #   R<TAB>name<TAB>value     one item; name and value were escaped in the shell (\ newline tab NUL) so neither holds a
 #                            raw tab or newline and a value can never spill into the next record
 #   K<TAB>keymap             the lines that follow are `bindkey -M keymap` output: "key" binding, or "a"-"b" binding
-# Output: "name<TAB>sha256 of the normalised value". A binding line that does not parse is named by keymap and a
-# short digest of the line, so nothing of it is printed either way.
+#   Z<TAB>line               one line of `zstyle -L`: named by the style and a short digest of the pattern
+# Output: "name<TAB>sha256 of the normalised value". A binding or zstyle line that does not parse is named by keymap
+# (or "zstyle") and a short digest of the line, so nothing of it is printed either way. In the raw string below
+# \x27 is the single quote: the whole program sits inside a single-quoted shell word.
 DIGEST = ("/usr/bin/perl -MDigest::SHA=sha256_hex -ne '"
           "chomp; if (/^S\\t(.*)/s) { print \"\\@\\@$1\\n\"; undef $m; next } if (/^K\\t(.*)/s) { $m = $1; next } "
           "if (/^R\\t([^\\t]*)\\t(.*)/s) { ($k, $v) = ($1, $2) } "
+          r'''elsif (/^Z\t(.*)/s) { $v = $1; if ($v =~ /^zstyle\s+(\x27(?:[^\x27]|\x27\\\x27\x27)*\x27|\S+)\s+(\S+)/) '''
+          r'''{ $k = "zstyle $2 #" . substr(sha256_hex($1), 0, 6) } else { $k = "zstyle ?" . substr(sha256_hex($v), 0, 8) } } '''
           "elsif (defined $m && /^(\"(?:[^\"\\\\]|\\\\.)*\"(?:-\"(?:[^\"\\\\]|\\\\.)*\")?) (.*)/s) { ($k, $v) = (\"$m $1\", $2) } "
           "else { ($k, $v) = (($m // \"?\") . \" ?\" . substr(sha256_hex($_), 0, 8), $_) } "
           "$_ = $v; " + NORMALISE + " print \"$k\\t\", sha256_hex($_), \"\\n\"'")
+# The traps: `trap` prints one line per signal, `trap -- 'code' SIG`, newlines inside the code quoted. Named "trap SIG".
+TRAP_DIGEST = ("/usr/bin/perl -MDigest::SHA=sha256_hex -ne '"
+               "BEGIN { print \"\\@\\@traps\\n\" } chomp; $s = /(\\S+)$/ ? $1 : \"?\"; "
+               "print \"trap $s\\t\", sha256_hex($_), \"\\n\"'")
 PROMPTS = ("PROMPT", "PROMPT2", "PROMPT3", "PROMPT4", "RPROMPT", "RPROMPT2", "SPROMPT")
 HOOKS = ("precmd", "preexec", "chpwd", "periodic", "zshaddhistory", "zshexit")
 
@@ -63,18 +113,26 @@ SECTIONS = [
     ("prompts", "提示符"),
     ("fpath", "fpath（函数搜索路径）"),
     ("completions", "补全"),
+    ("process", "umask 和当前目录"),
+    ("limits", "资源限制（ulimit -a）"),
+    ("zstyle", "zstyle 设置"),
+    ("traps", "trap"),
+    ("params", "其余参数（没导出的变量，只比摘要）"),
 ]
 TITLES = dict(SECTIONS)
-DIGESTED = ("values", "aliases", "functions", "bindkeys", "hooks", "prompts", "completions")  # "name<TAB>digest"
+DIGESTED = ("values", "aliases", "functions", "bindkeys", "hooks", "prompts", "completions", "process", "limits",
+            "zstyle", "traps", "params")  # "name<TAB>digest"
 
 
 def probe_script(fd):
     """The -c command run after all start-up files. Writes only to fd (a pipe to us).
 
     Names and directories are printed as they are. All content goes through one subshell (the left side of the pipe)
-    into one perl (DIGEST), so the probe starts two processes however many sections there are. The subshell defines
-    its helper only after taking the list of the user's functions, and the definition never reaches the real shell."""
-    return r'''
+    into one perl (DIGEST), so the probe starts a fixed number of processes however many sections there are. The
+    subshell defines its helper only after taking the list of the user's functions, and the definition never reaches
+    the real shell. The traps are read in the real shell (a subshell has none of its own to show) and go through
+    their own perl; zsh waits for that process before it goes on, so the sections come out in order."""
+    return r"""
 {
 print -r -- "@@terminal"; [[ -n $TTY ]] && print -r -- yes || print -r -- no
 print -r -- "@@path"; print -r -- "$PATH"
@@ -82,38 +140,59 @@ print -r -- "@@exported"; print -rl -- ${(ok)parameters[(R)*export*]}
 print -r -- "@@options"; setopt
 print -r -- "@@widgets"; zle -la
 print -r -- "@@fpath"; print -rl -- $fpath
+{ trap } > >(%(trap_digest)s)
 () {
-  local n k; local -a fns skip
-  fns=(${(ok)functions})
-  skip=(%(volatile)s)
+  local __sa_n __sa_k __sa_t __sa_v __sa_l; local -a __sa_fns __sa_skip
+  __sa_fns=(${(ok)functions})
+  __sa_skip=(%(excluded)s)
   __sa_rec() {
     print -r -- "R"$'\t'"${${${${1//\\/\\\\}//$'\n'/\\n}//$'\t'/\\t}//$'\0'/\\0}"$'\t'"${${${${2//\\/\\\\}//$'\n'/\\n}//$'\t'/\\t}//$'\0'/\\0}"
   }
   print -r -- "S"$'\t'"values"
-  for n in ${(ok)parameters[(R)*export*]}; do
-    (( ${skip[(Ie)$n]} )) || __sa_rec "$n" "${(P)n}"
+  for __sa_n in ${(ok)parameters[(R)*export*]}; do
+    (( ${__sa_skip[(Ie)$__sa_n]} )) || __sa_rec "$__sa_n" "${(P)__sa_n}"
   done
   print -r -- "S"$'\t'"aliases"
-  for n in ${(ok)aliases}; do __sa_rec "$n" "$aliases[$n]"; done
-  for n in ${(ok)galiases}; do __sa_rec "-g $n" "$galiases[$n]"; done
-  for n in ${(ok)saliases}; do __sa_rec "-s $n" "$saliases[$n]"; done
+  for __sa_n in ${(ok)aliases}; do __sa_rec "$__sa_n" "$aliases[$__sa_n]"; done
+  for __sa_n in ${(ok)galiases}; do __sa_rec "-g $__sa_n" "$galiases[$__sa_n]"; done
+  for __sa_n in ${(ok)saliases}; do __sa_rec "-s $__sa_n" "$saliases[$__sa_n]"; done
   print -r -- "S"$'\t'"functions"
-  for n in $fns; do __sa_rec "$n" "$functions[$n]"; done
+  for __sa_n in $__sa_fns; do __sa_rec "$__sa_n" "$functions[$__sa_n]"; done
   print -r -- "S"$'\t'"hooks"
-  for n in %(hooks)s; do k=${n}_functions; __sa_rec "$n" "${(Pj: :)k}"; done
+  for __sa_n in %(hooks)s; do __sa_k=${__sa_n}_functions; __sa_rec "$__sa_n" "${(Pj: :)__sa_k}"; done
   print -r -- "S"$'\t'"prompts"
-  for n in %(prompts)s; do __sa_rec "$n" "${(P)n}"; done
+  for __sa_n in %(prompts)s; do __sa_rec "$__sa_n" "${(P)__sa_n}"; done
   print -r -- "S"$'\t'"completions"
   __sa_rec compdef "${+functions[compdef]}"
-  for n in ${(ok)_comps}; do __sa_rec "$n" "$_comps[$n]"; done
+  for __sa_n in ${(ok)_comps}; do __sa_rec "$__sa_n" "$_comps[$__sa_n]"; done
   print -r -- "S"$'\t'"bindkeys"
   zmodload zsh/zleparameter
-  for k in ${(o)keymaps}; do print -r -- "K"$'\t'"$k"; bindkey -M "$k"; done
+  for __sa_k in ${(o)keymaps}; do print -r -- "K"$'\t'"$__sa_k"; bindkey -M "$__sa_k"; done
+  print -r -- "S"$'\t'"process"
+  __sa_rec umask "$(umask)"
+  __sa_rec cwd "$PWD"
+  print -r -- "S"$'\t'"limits"
+  for __sa_l in "${(@f)$(ulimit -a)}"; do [[ -n $__sa_l ]] && __sa_rec "ulimit ${${(s.:.)__sa_l}[1]}" "$__sa_l"; done
+  print -r -- "S"$'\t'"zstyle"
+  for __sa_l in "${(@f)$(zstyle -L)}"; do [[ -n $__sa_l ]] && print -r -- "Z"$'\t'"$__sa_l"; done
+  print -r -- "S"$'\t'"params"
+  for __sa_n in ${(ok)parameters}; do
+    [[ $__sa_n == [[:alpha:]_]* && $__sa_n != *[^[:alnum:]_]* && $__sa_n != __sa_* ]] || continue
+    __sa_t=$parameters[$__sa_n]
+    [[ $__sa_t == *export* || $__sa_t == *local* ]] && continue  # exported: "values"; local: this function's own
+    (( ${__sa_skip[(Ie)$__sa_n]} )) && continue
+    case $__sa_t in
+      association*) __sa_v=; for __sa_k in ${(ok)${(Pk)__sa_n}}; do __sa_v+="${(q)__sa_k} ${(q)${${(P)__sa_n}[$__sa_k]}} "; done ;;
+      array*) __sa_v="${(j: :)${(@q)${(@P)__sa_n}}}" ;;
+      *) __sa_v="${(P)__sa_n}" ;;
+    esac
+    __sa_rec "$__sa_n" "$__sa_v"
+  done
 } | %(digest)s
 } >&%(fd)d 2>/dev/null
 print -r -- "%(end)s" >&%(fd)d
-''' % {"volatile": " ".join(VOLATILE), "hooks": " ".join(HOOKS), "prompts": " ".join(PROMPTS), "digest": DIGEST,
-       "fd": fd, "end": END}
+""" % {"excluded": " ".join(EXCLUDED), "hooks": " ".join(HOOKS), "prompts": " ".join(PROMPTS), "digest": DIGEST,
+       "trap_digest": TRAP_DIGEST, "fd": fd, "end": END}
 
 
 def parse_probe(text):
@@ -293,6 +372,10 @@ def compare(old_rc, new_rc=None):
             why = [FAILURE[w].format(side=side, secs=int(START_SECS))
                    for side, w in (("旧", old_why), ("新", new_why)) if w]
             entry.update(same=False, error="；".join(why), sections=[])
+        elif any(key not in state for state in (old, new) for key, _ in SECTIONS):
+            # A section the probe never printed would read as "nothing on either side": a silent "same".
+            lost = [title for key, title in SECTIONS if key not in old or key not in new]
+            entry.update(same=False, error="探针的输出不完整，这几项没取到：" + "、".join(lost), sections=[])
         else:
             entry["sections"] = compare_states(old, new)
             entry["same"] = all(r["same"] for r in entry["sections"])
@@ -313,8 +396,13 @@ def exit_code(result):
     return 0
 
 
+# What a compare does not look at. The exit-0 conclusion lists it: "the same" means "the same in what was compared".
+NOT_COMPARED = ("启动耗时和起了多少进程（用 shell 子命令量）、配置写到磁盘上的文件和起的后台进程、已经打开的文件描述符、"
+                "ulimit 的硬限制、位置参数和名字带符号的特殊参数（如 $-），以及 zsh 自己每次启动都会变的参数"
+                "（随机数、时间、进程号、命令哈希等缓存表；清单见 statecmp.EXCLUDED）")
+
 MEANING = {
-    0: "结论：两种方式下最终状态都一致，改动没有改变 shell 的行为（退出码 0）。",
+    0: "结论：比较的这些项在两种方式下都一致（退出码 0）。这只说明比较过的项一致，没比较的不在内：" + NOT_COMPARED + "。",
     1: "结论：终端窗口里的 shell 完全一致，只有应用起的 shell（没有终端）不同（退出码 1）。终端里用起来不会有变化；"
        "如果上面列出的差异都是有意只在终端里加载的东西（提示符、语法高亮、按键绑定），这就是预期结果。",
     2: "结论：终端窗口里的 shell 变了（退出码 2）。你在终端里会感觉到不同，请逐项核对上面列出的差异，不对就恢复备份。"
@@ -333,8 +421,8 @@ def _names(label, names, limit=14):
 
 def render_text(result):
     out = [f"比较两份配置启动后的最终状态：旧 {result['old']}  →  新 {result['new']}",
-           "（逐项比较变量、别名、函数、选项、按键、提示符等；只列名字（PATH 和 fpath 列目录），"
-           "不显示变量值、函数内容、按键绑定的内容和提示符原文）"]
+           "（逐项比较变量、别名、函数、选项、按键、提示符、补全、umask 和当前目录、资源限制、zstyle、trap、没导出的参数等；"
+           "只列名字（PATH 和 fpath 列目录），不显示变量值、函数内容、按键绑定的内容、trap 的内容和提示符原文）"]
     for m in result["modes"]:
         out.append("")
         title = catalog.MODES.get(m["mode"], m["mode"])
@@ -357,6 +445,9 @@ def render_text(result):
                     out.append(line)
             if r.get("reordered"):
                 out.append("        两边都有的目录先后顺序变了")
+            if r["key"] == "params":
+                out.append("        没导出的参数里如果有每次启动都会变的（比如插件存的时间戳），同一份配置自比也会报不同；"
+                           "先自比一次，自比就不一致的话，这一项不能拿来判断")
     out.append("")
     out.append(MEANING.get(result.get("exit_code"), ""))
     return "\n".join(out)

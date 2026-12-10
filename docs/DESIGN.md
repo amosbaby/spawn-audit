@@ -75,7 +75,7 @@ def render_text(section) -> str  # 终端里给人看的中文文本
 
 ```
 spawn_audit.py shell   [--rc FILE] [--label TEXT] [--json FILE]      # 两种启动方式各数一遍并归因到行
-spawn_audit.py compare OLD_RC [NEW_RC]                               # 两份 rc 的最终状态逐项对比（退出码 0=一致）
+spawn_audit.py compare OLD_RC [NEW_RC]                               # 两份 rc 的最终状态逐项对比（退出码 0=比较的这些项一致）
 spawn_audit.py shims   [--json FILE]
 spawn_audit.py hooks   [--json FILE]
 spawn_audit.py watch   --secs N [--root PID] [--json FILE]
@@ -262,8 +262,8 @@ spawn_audit.py lines   FILE 首行 [末行]                                # 遮
 4. 进程信息只取：可执行文件名、数量、父子关系、启动时间和存活时间；shell 额外取选项（如 `-ilc`）。不取命令行全文，不读任何进程的环境变量。
 5. 读 `~/.claude/settings.json` 和插件的 `hooks.json` 时只取 `hooks`（和判断插件是否启用的 `enabledPlugins`），其余键不解析不输出；
    钩子命令文本不输出，只输出脚本文件名或 PATH 上的程序名，认不出时写「（未知命令）」。
-6. 输出（终端、JSON、HTML）不含主机名、用户名、邮箱；路径用 `~`。`compare` 只列名字：变量、别名、函数、补全、按键绑定、
-   提示符的内容都只在 shell 里算成摘要再送出来，输出里只说「哪一项变了」；只有 PATH 和 fpath 列目录。
+6. 输出（终端、JSON、HTML）不含主机名、用户名、邮箱；路径用 `~`。`compare` 只列名字：变量（导出的和没导出的）、别名、函数、补全、按键绑定、
+   提示符、`ulimit -a`、`zstyle`、`trap` 的内容都只在 shell 里算成摘要再送出来，输出里只说「哪一项变了」；只有 PATH 和 fpath 列目录。
 7. 不联网。HTML 是单文件：样式、脚本、图都内联，不引外部字体或 CDN。
 8. 只读：除了 `--json`、`--out`、`-o` 指定的输出，不写任何文件；临时目录用 `tempfile`，里面只放 source 用户真实启动文件的
    包装文件（只含路径，不含 rc 的内容），用完删，被 Ctrl-C 中断时也删。被测的 shell 会真的执行用户的启动文件，启动文件自己的副作用（`compinit` 写 `.zcompdump` 等）照常发生，这不在工具的控制之内，文档里要说明。
