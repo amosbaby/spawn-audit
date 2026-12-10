@@ -388,10 +388,29 @@ def conclusion(snap):
     return head + todo_text(snap) + outside_text(section)
 
 
+def _rows(items):
+    return [r for r in items if isinstance(r, dict)] if isinstance(items, list) else []
+
+
+def snapshot_has_recipe(snap):
+    """The same question asked of the raw snapshot, for when the report module cannot count: is there a recipe on a
+    start-up line in the rc (not outside it), on a shim that was measured, or on a hook."""
+    for m in _rows(((snap.get("shell_start") or {}).get("modes"))):
+        if any(r.get("recipe") and not r.get("outside_rc") for r in _rows(m.get("by_line"))):
+            return True
+    if any(r.get("recipe") and r.get("procs") is not None for r in _rows(snap.get("shims"))):
+        return True
+    return any(r.get("recipe") for r in _rows(snap.get("hooks")))
+
+
 def has_todo(snap):
-    """Whether anything in the snapshot is a to-do: a recipe on a start-up line in the rc, a shim or a hook."""
+    """Whether anything in the snapshot is a to-do: a recipe on a start-up line in the rc, a shim or a hook. When the
+    shared count is not available (report module missing or broken) the snapshot is looked at directly: not being able
+    to count is not an answer of "nothing to do"."""
     summary = todo_summary(snap)
-    return bool(summary and summary["recipes"])
+    if summary is None:
+        return snapshot_has_recipe(snap)
+    return bool(summary["recipes"])
 
 
 def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True, outside=""):

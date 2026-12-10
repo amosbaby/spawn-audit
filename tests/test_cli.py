@@ -336,6 +336,28 @@ class CliTest(unittest.TestCase):
             self.assertIn("不给改法", text)
         self.assertNotIn("种改法", conclusion)
 
+    def test_without_the_report_module_the_next_steps_still_see_a_recipe_in_the_snapshot(self):
+        # the shared count is not there (module missing or broken): "nothing to change" is not the answer then
+        sec = section()
+        sec["modes"][0]["by_line"][1].update(cause="nvm-auto-use", recipe="nvm-no-use")
+        for gone in (lambda: missing("report"), lambda: self.broken("report", SyntaxError("invalid syntax"))):
+            with mock.patch.object(shellstart, "collect", return_value=sec), missing("shims", "hooks"), gone():
+                code, out, _ = run("doctor", "--out", os.path.join(self.tmp, "o%d" % id(gone)), "--label", "现在")
+            conclusion, steps = out.split("==== 结论\n", 1)[1].split("下一步：", 1)
+            self.assertIn("没能统计有几种改法", conclusion)
+            self.assertNotIn("现在没有标了改法的地方", steps)
+            self.assertIn("动手前先备份", steps)  # the rc has a line with a recipe
+            self.assertIn("compare ~/.zshrc.bak", steps)
+
+    def test_without_the_report_module_a_snapshot_with_nothing_to_do_says_so(self):
+        for gone in (lambda: missing("report"), lambda: self.broken("report", SyntaxError("invalid syntax"))):
+            with mock.patch.object(shellstart, "collect", return_value=self.outside_section()), \
+                    missing("shims", "hooks"), gone():
+                code, out, _ = run("doctor", "--out", os.path.join(self.tmp, "p%d" % id(gone)), "--label", "现在")
+            steps = out.split("下一步：", 1)[1]
+            self.assertIn("现在没有标了改法的地方", steps)  # a line outside the rc, a hook or shim without a recipe: none
+            self.assertNotIn("动手前先备份", steps)
+
     def test_outside_lines_are_said_next_to_a_real_todo(self):
         with mock.patch.object(shellstart, "collect", return_value=self.outside_section(True)), missing("shims", "hooks"), \
                 mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
