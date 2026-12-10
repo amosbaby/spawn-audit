@@ -105,6 +105,38 @@ def new_snapshot(label):
             "label": label or now.strftime("%Y-%m-%d %H:%M"), "machine": machine}
 
 
+class OutputError(Exception):
+    """A file we were asked to write cannot be written. Said in one line, with the home directory written as ~; never a
+    traceback (which would also carry the full path)."""
+
+    def __init__(self, path, why):
+        super().__init__(path, why)
+        self.path, self.why = path, why
+
+    def __str__(self):
+        return f"输出位置写不了：{short(self.path)}（{self.why}）"
+
+
+def write_file(path, text):
+    """Write text to path, creating the directories above it. OutputError when that cannot be done."""
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    except OSError as e:
+        raise OutputError(path, e.strerror or type(e).__name__) from None
+
+
+def check_out_dir(path):
+    """doctor measures for minutes: find out before starting that the results can be put somewhere."""
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError as e:
+        raise OutputError(path, e.strerror or type(e).__name__) from None
+    if not os.path.isdir(path) or not os.access(path, os.W_OK | os.X_OK):
+        raise OutputError(path, "没有写权限")
+
+
 def write_snapshot(path, snap):
     """Check the snapshot against the schema (problems are printed, the file is written anyway), then write it."""
     problems = schema.validate(snap)
@@ -112,11 +144,7 @@ def write_snapshot(path, snap):
         err("快照格式检查发现问题（仍然写入）：")
         for p in problems:
             err("  - " + p)
-    parent = os.path.dirname(os.path.abspath(path))
-    os.makedirs(parent, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(snap, fh, ensure_ascii=False, indent=1)
-        fh.write("\n")
+    write_file(path, json.dumps(snap, ensure_ascii=False, indent=1) + "\n")
     return problems
 
 
@@ -257,9 +285,14 @@ def cmd_report(args):
     except Exception as e:  # noqa: BLE001
         err("报告没生成：" + failure_text(e))
         return EXIT_FAILED
-    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
-    with open(args.output, "w", encoding="utf-8") as fh:
-        fh.write(html)
+    if os.path.isdir(args.output):
+        err(f"-o 要写一个文件，{short(args.output)} 是个目录（输出位置写不了）。")
+        return EXIT_USAGE
+    try:
+        write_file(args.output, html)
+    except OutputError as e:  # where the report goes is a command-line argument
+        err(str(e))
+        return EXIT_USAGE
     print(f"报告已写入 {short(args.output)}（{len(snaps)} 份快照，按给出的顺序排成时间线）")
     return EXIT_OK
 
@@ -406,6 +439,7 @@ def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True, ou
 
 def cmd_doctor(args):
     out_dir = args.out
+    check_out_dir(out_dir)  # before anything is measured
     snap = new_snapshot(args.label)
     steps = [("shellstart", "shell_start", {}), ("shims", "shims", {}), ("hooks", "hooks", {})]
     if args.watch_secs and args.watch_secs > 0:
@@ -431,28 +465,38 @@ def cmd_doctor(args):
 
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     snap_path = os.path.join(out_dir, f"snapshot-{stamp}.json")
-    write_snapshot(snap_path, snap)
+    try:
+        write_snapshot(snap_path, snap)
+    except OutputError as e:  # what was measured is still printed below; only the file is missing
+        err(str(e))
+        skipped.append("这次的数据没存下来")
+        failed = True
+        snap_path = None
 
     report_path = None
     try:
         rep = load("report")
-        if not rep:
+        if not snap_path:
+            skipped.append("HTML 报告：没生成（这次的数据没存下来）")
+        elif not rep:
             skipped.append("HTML 报告：未安装")
         else:
             paths = sorted(glob.glob(os.path.join(out_dir, "snapshot-*.json")))  # names sort by time -> a timeline
             snaps = load_snapshots(paths)
             html = rep.render(snaps, title=None)
             report_path = os.path.join(out_dir, "report.html")
-            with open(report_path, "w", encoding="utf-8") as fh:
-                fh.write(html)
+            write_file(report_path, html)
     except Exception as e:  # noqa: BLE001
         skipped.append(f"HTML 报告：出错（{failure_text(e)}）")
-        failed = failed or isinstance(e, ModuleBroken)  # a report that could not be drawn is not a failed measurement
+        # a report that could not be drawn is not a failed measurement; one that could not be written, or a broken
+        # module, is an error
+        failed = failed or isinstance(e, (ModuleBroken, OutputError))
         report_path = None
 
     print("\n==== 结论")
     print(conclusion(snap))
-    print(f"这次的数据：{short(snap_path)}")
+    if snap_path:
+        print(f"这次的数据：{short(snap_path)}")
     if report_path:
         print(f"报告：{short(report_path)}")
     if skipped:
@@ -582,6 +626,9 @@ def main(argv=None):
         return args.func(args)
     except ModuleBroken as e:
         err(f"「{MODULES[e.name][1]}」这一项出错了，这条命令现在用不了：{e}")
+        return EXIT_FAILED
+    except OutputError as e:  # a measurement that cannot be saved; what was measured is on the screen
+        err(str(e))
         return EXIT_FAILED
     except KeyboardInterrupt as e:
         ss = sys.modules.get("sa.shellstart")

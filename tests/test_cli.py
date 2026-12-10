@@ -149,6 +149,63 @@ class CliTest(unittest.TestCase):
         self.assertEqual(snap["shell_start"], section())
         self.assertNotIn(HOME, out)
 
+    def read_only_dir(self):
+        path = os.path.join(self.tmp, "ro")
+        os.makedirs(path)
+        os.chmod(path, 0o555)
+        self.addCleanup(lambda: os.path.exists(path) and os.chmod(path, 0o755))  # so tearDown can remove it
+        return path
+
+    def assert_clean_output_error(self, errs):
+        self.assertNotIn("Traceback", errs)
+        self.assertIn("写不了", errs)
+        self.assertNotIn(self.tmp, errs)  # the home directory (here: the temporary one) is written as ~
+        self.assertIn("~", errs)
+
+    def test_a_report_output_that_cannot_be_written_is_a_usage_error(self):
+        snap = os.path.join(self.tmp, "a.json")
+        with open(snap, "w", encoding="utf-8") as fh:
+            json.dump({"schema": 1, "tool_version": "0", "created_at": "x", "label": "一", "machine": MACHINE}, fh)
+        ro = self.read_only_dir()
+        with mock.patch.dict(sys.modules, {"sa.report": FakeReport}), mock.patch.object(spawn_audit, "HOME", self.tmp):
+            for output in (self.tmp, os.path.join(ro, "r.html"), os.path.join(snap, "r.html")):  # a dir, read-only, under a file
+                with self.subTest(output=os.path.relpath(output, self.tmp)):
+                    code, _, errs = run("report", snap, "-o", output)
+                    self.assertEqual(code, 64)
+                    self.assert_clean_output_error(errs)
+
+    def test_a_snapshot_that_cannot_be_written_is_exit_4(self):
+        ro = self.read_only_dir()
+        with mock.patch.object(shellstart, "collect", return_value=section()), mock.patch.object(spawn_audit, "HOME", self.tmp):
+            code, out, errs = run("shell", "--json", os.path.join(ro, "sub", "s.json"))
+        self.assertEqual(code, 4)
+        self.assert_clean_output_error(errs)
+        self.assertIn("应用起的 shell", out)  # what was measured is still on the screen
+
+    def test_doctor_checks_the_output_directory_before_measuring(self):
+        ro = self.read_only_dir()
+        with mock.patch.object(shellstart, "collect", return_value=section()) as collect, \
+                mock.patch.object(spawn_audit, "HOME", self.tmp):
+            for out_dir in (os.path.join(ro, "out"), ro):
+                with self.subTest(out=os.path.relpath(out_dir, self.tmp)):
+                    code, out, errs = run("doctor", "--out", out_dir)
+                    self.assertEqual(code, 4)
+                    self.assert_clean_output_error(errs)
+                    self.assertNotIn("==== 第 1 步", out)
+            collect.assert_not_called()
+
+    def test_doctor_whose_snapshot_cannot_be_written_still_says_what_it_measured(self):
+        boom = spawn_audit.OutputError(os.path.join(self.tmp, "o", "snapshot-x.json"), "No space left on device")
+        with mock.patch.object(shellstart, "collect", return_value=section()), missing("shims", "hooks"), \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}), \
+                mock.patch.object(spawn_audit, "write_snapshot", side_effect=boom), mock.patch.object(spawn_audit, "HOME", self.tmp):
+            code, out, errs = run("doctor", "--out", os.path.join(self.tmp, "o"))
+        self.assertEqual(code, 4)
+        self.assertIn("==== 结论", out)
+        self.assertIn("应用起的（没有终端）每次连带启动 5 个程序", out)
+        self.assertIn("写不了", errs + out)
+        self.assertNotIn("Traceback", errs)
+
     def test_shell_missing_rc_exit_4(self):
         code, _, errs = run("shell", "--rc", "/nonexistent/rc")
         self.assertEqual(code, 4)
