@@ -7,10 +7,12 @@ import os
 import pwd
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -416,6 +418,81 @@ class CliLiveTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("退出码 0", p.stdout)
 
+
+
+class SignalCleanupTest(unittest.TestCase):
+    """SIGTERM and SIGHUP (a closed terminal, a tool that gave up waiting) are handled like Ctrl-C: the measured shell,
+    everything it started and the temporary directory are gone, and the exit code is 128 + the signal number.
+    Real shells, but the home directory is a temporary one."""
+
+    HANG = "/bin/sleep 60 &\nprint -r -- $! $$ >> %s\nwait\n"
+
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="sa-signal-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home, self.scratch = os.path.join(self.tmp, "home"), os.path.join(self.tmp, "tmp")
+        os.makedirs(self.home)
+        os.makedirs(self.scratch)
+        self.pids = os.path.join(self.tmp, "pids")
+        self.rc = os.path.join(self.home, "hang.zsh")
+        with open(self.rc, "w") as fh:
+            fh.write(self.HANG % self.pids)
+
+    def recorded(self):
+        try:
+            with open(self.pids) as fh:
+                return [int(x) for x in fh.read().split()]
+        except OSError:
+            return []
+
+    def signalled(self, argv, signum):
+        env = dict(os.environ, HOME=self.home, TMPDIR=self.scratch)
+        child = subprocess.Popen([sys.executable, SCRIPT, *argv], env=env, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.PIPE, universal_newlines=True)
+        try:
+            deadline = time.monotonic() + 30
+            while len(self.recorded()) < 2 and time.monotonic() < deadline:
+                time.sleep(0.1)
+            self.assertGreaterEqual(len(self.recorded()), 2, "the measured shell never started")
+            self.assertTrue(os.listdir(self.scratch))  # the wrapper directory exists while the shell runs
+            child.send_signal(signum)
+            _, errs = child.communicate(timeout=30)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+        return child.returncode, errs
+
+    def assert_cleaned_up(self):
+        pids = self.recorded()
+        deadline = time.monotonic() + 3.0
+        while any(self.alive(p) for p in pids) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual([p for p in pids if self.alive(p)], [])
+        self.assertEqual(os.listdir(self.scratch), [])
+
+    @staticmethod
+    def alive(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+
+    def test_sigterm_and_sighup(self):
+        for argv, signum, code in ((["shell", "--rc", self.rc], signal.SIGTERM, 143),
+                                   (["compare", self.rc, self.rc], signal.SIGHUP, 129),
+                                   (["shell", "--rc", self.rc], signal.SIGHUP, 129),
+                                   (["compare", self.rc, self.rc], signal.SIGTERM, 143)):
+            with self.subTest(command=argv[0], signal=signum.name):
+                if os.path.exists(self.pids):
+                    os.remove(self.pids)
+                got, errs = self.signalled(argv, signum)
+                self.assertEqual(got, code, errs)
+                self.assertIn("已中断", errs)
+                self.assert_cleaned_up()
 
 
 class LinesCommandTest(unittest.TestCase):

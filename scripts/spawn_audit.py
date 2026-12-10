@@ -6,7 +6,8 @@ Commands, the snapshot format and the privacy rules are described in docs/DESIGN
 
 Exit codes: 0 done; 1/2 from `compare` (only the no-terminal start differs / the terminal start differs);
 3 the module for this command is not installed; 4 the measurement could not be done (missing file, a start that hung,
-an error inside a module); 64 wrong command-line arguments; 130 interrupted.
+an error inside a module, an output file that cannot be written); 64 wrong command-line arguments; 130 interrupted
+(Ctrl-C); 143 / 129 terminated by SIGTERM / SIGHUP (128 + the signal number). All three clean up the same way.
 """
 import argparse
 import datetime
@@ -14,7 +15,9 @@ import glob
 import importlib
 import json
 import os
+import signal
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -494,7 +497,8 @@ def non_negative_int(text):
 def build_parser():
     p = Parser(prog="spawn_audit.py", description="找出哪些配置让这台 Mac 频繁启动新进程（每个新进程安全软件都要检查一次），并验证改前改后行为一致。",
                epilog="退出码：0 正常；compare 另有 1 = 只有没有终端的 shell 不同、2 = 终端窗口里也不同；"
-                      "3 = 这一部分没安装；4 = 没做完（超时、文件读不了等）；64 = 参数不对。")
+                      "3 = 这一部分没安装；4 = 没做完（超时、文件读不了、输出写不出去等）；64 = 参数不对；"
+                      "130 = 被 Ctrl-C 中断；143 / 129 = 被 SIGTERM / SIGHUP 终止。")
     sub = p.add_subparsers(dest="command", metavar="命令")
     sub.required = True
 
@@ -546,6 +550,24 @@ def build_parser():
 PATH_ARGS = ("out", "json", "output", "rc", "old_rc", "new_rc", "file")
 
 
+class Terminated(KeyboardInterrupt):
+    """Raised by the SIGTERM / SIGHUP handler. A KeyboardInterrupt, so every place that cleans up after Ctrl-C (the
+    measured shells' sessions, the temporary directories) cleans up after it too."""
+
+    def __init__(self, signum):
+        super().__init__(signum)
+        self.signum = signum
+
+
+TERMINATING = (signal.SIGTERM, signal.SIGHUP)
+
+
+def _terminate(signum, frame):
+    for sig in TERMINATING:
+        signal.signal(sig, signal.SIG_IGN)  # a second signal must not cut the clean-up short
+    raise Terminated(signum)
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
     for name in PATH_ARGS:  # a quoted "~/x" reaches us unexpanded; never create a directory literally named "~"
@@ -553,17 +575,26 @@ def main(argv=None):
             setattr(args, name, os.path.expanduser(getattr(args, name)))
     if getattr(args, "snapshots", None):
         args.snapshots = [os.path.expanduser(p) for p in args.snapshots]
+    saved = {}
+    if threading.current_thread() is threading.main_thread():  # signal handlers can only be set there
+        saved = {sig: signal.signal(sig, _terminate) for sig in TERMINATING}
     try:
         return args.func(args)
     except ModuleBroken as e:
         err(f"「{MODULES[e.name][1]}」这一项出错了，这条命令现在用不了：{e}")
         return EXIT_FAILED
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as e:
         ss = sys.modules.get("sa.shellstart")
         if ss is not None:
             ss.kill_all()  # the measured shells run in their own sessions: Ctrl-C does not reach them
+        if isinstance(e, Terminated):
+            err(f"已中断（收到 {signal.Signals(e.signum).name}），启动的 shell 已结束。")
+            return 128 + e.signum
         err("已中断。")
         return EXIT_INTERRUPTED
+    finally:
+        for sig, previous in saved.items():
+            signal.signal(sig, previous)
 
 
 if __name__ == "__main__":
