@@ -151,6 +151,7 @@ def _norm_mode(m):
         broken = None
     return {"mode": _str(m.get("mode")) or "?", "total": max(0, total), "secs": _num(m.get("secs")),
             "rows": rows, "unattributed": unattributed, "incomplete": m.get("incomplete") is True,
+            "rc_not_reached": m.get("incomplete") is True and m.get("rc_not_reached") is True,
             "background": max(0, _int(m.get("background")) or 0), "trace_broken": broken}
 
 
@@ -386,9 +387,16 @@ def _hero(snaps, now, todos):
     stuck = [mode_short(k) for k, m in ss["modes"].items() if m["incomplete"]] if ss else []
     if stuck:  # said before any number: the totals below are lower bounds, not results
         parts[-1] = '<h2 class="headline">这次没量完</h2>'
-        parts.append('<p class="hero-lead"><strong>{} 的启动在限定时间内没有结束</strong>，下面的数字只是卡住之前的，'
-                     '不能当作结果。先找出启动文件里是什么在等待（等输入、等网络、死循环），再重新量。</p>'
-                     .format("、".join(esc(x) for x in stuck)))
+        unreached = [mode_short(k) for k, m in ss["modes"].items() if m["rc_not_reached"]]
+        hung = [mode_short(k) for k, m in ss["modes"].items() if m["incomplete"] and not m["rc_not_reached"]]
+        if hung:
+            parts.append('<p class="hero-lead"><strong>{} 的启动在限定时间内没有结束</strong>，下面的数字只是卡住之前的，'
+                         '不能当作结果。先找出启动文件里是什么在等待（等输入、等网络、死循环），再重新量。</p>'
+                         .format("、".join(esc(x) for x in hung)))
+        if unreached:
+            parts.append('<p class="hero-lead"><strong>{} 的启动没有走到 .zshrc</strong>，下面的数字只算到那一步，'
+                         '不能当作结果。先找出是哪个启动文件让 shell 提前结束了（exit、exec），再重新量。</p>'
+                         .format("、".join(esc(x) for x in unreached)))
 
     sentences = []
     if ss and ss["order"]:
@@ -675,7 +683,9 @@ def _lines_view(snap, sid, is_now):
         attributed = sum(r["count"] for r in m["rows"])
         summary = "共 {} 个进程{}；{} 行带出了 {} 个".format(fmt_n(m["total"]), secs, len(m["rows"]), fmt_n(attributed))
         summary += "，{} 个没对到具体行".format(fmt_n(m["unattributed"])) if m["unattributed"] else "，全部对到了具体行"
-        if m["incomplete"]:
+        if m["rc_not_reached"]:
+            summary = "没量完：启动没有走到 .zshrc，下面只算到那一步。" + summary
+        elif m["incomplete"]:
             summary = "没量完：启动在限定时间内没有结束，下面只是卡住之前的。" + summary
         if m["background"]:
             summary += "。启动完之后还有 {} 个后台进程在跑，它们后来又起了什么不在这里".format(fmt_n(m["background"]))

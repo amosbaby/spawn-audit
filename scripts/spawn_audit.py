@@ -119,7 +119,10 @@ def cmd_shell(args):
         write_snapshot(args.json, snap)
         print(f"\n结果已写入 {short(args.json)}")
     if stuck_modes(section):
-        err("没量完：shell 启动卡住，超时被终止，上面的数字只是卡住之前的。")
+        if unreached_modes(section):
+            err("没量完：" + NOT_REACHED + "。")
+        if len(unreached_modes(section)) < len(stuck_modes(section)):
+            err("没量完：" + HUNG + "。")
         return EXIT_FAILED
     return EXIT_OK
 
@@ -250,8 +253,18 @@ def top_lines(section, n=3):
 
 
 def stuck_modes(section):
-    """Ways of starting a shell whose measurement was cut off because the start never finished."""
+    """Ways of starting a shell whose measurement was cut off: the start never finished, or never reached the .zshrc."""
     return [m.get("mode") for m in (section or {}).get("modes", []) if m.get("incomplete") is True]
+
+
+def unreached_modes(section):
+    """The part of stuck_modes() whose start ended before the .zshrc was read (a start-up file ended the shell)."""
+    return [m.get("mode") for m in (section or {}).get("modes", [])
+            if m.get("incomplete") is True and m.get("rc_not_reached") is True]
+
+
+NOT_REACHED = "启动没有走到 .zshrc（某个启动文件让 shell 提前结束了，或者以别的办法绕开了本工具的包装），数字只算到那一步，不能当作结果"
+HUNG = "shell 启动卡住，超时被终止，数字只是卡住之前的"
 
 
 def outside_lines(section):
@@ -286,8 +299,12 @@ def conclusion(snap):
     head = (f"开一个 shell：应用起的（没有终端）每次连带启动 {totals.get('notty', '?')} 个程序，"
             f"终端窗口里的每次 {totals.get('tty', '?')} 个。")
     if stuck_modes(section):
-        head = ("这次没量完：shell 启动卡住，超时被终止，下面的数字只是卡住之前的"
-                "（先查配置文件里会等待的命令，比如 sleep、等网络、等输入）。" + head)
+        said = []
+        if unreached_modes(section):
+            said.append(NOT_REACHED + "（先查是哪个启动文件里有 exit 或 exec）")
+        if len(unreached_modes(section)) < len(stuck_modes(section)):
+            said.append(HUNG + "（先查配置文件里会等待的命令，比如 sleep、等网络、等输入）")
+        head = "这次没量完：" + "；".join(said) + "。" + head
     tops = top_lines(section)
     if tops:
         parts = []

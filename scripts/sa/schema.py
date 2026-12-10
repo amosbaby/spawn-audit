@@ -64,6 +64,7 @@ def _shell_start(errs, s):
         _need(errs, where, m, "secs", (int, float))
         _need(errs, where, m, "unattributed", (int,))
         _flag(errs, where, m, "incomplete")  # the start did not finish in time
+        _flag(errs, where, m, "rc_not_reached")  # written with incomplete: the start ended before the .zshrc was read
         _need(errs, where, m, "background", (int,), optional=True)  # still running after the shell had exited
         broken = _need(errs, where, m, "trace_broken", (dict,), optional=True)  # the rc switched the tracing off
         if broken is not None:

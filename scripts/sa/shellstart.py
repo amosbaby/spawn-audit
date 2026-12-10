@@ -30,9 +30,13 @@ processes; their number goes to `background`. Every process left in the measured
 run, and on Ctrl-C (kill_all()).
 
 --rc FILE: zsh must read FILE instead of ~/.zshrc while every other start-up file runs as usual. A temporary ZDOTDIR
-holds three short wrapper files (.zshenv, .zprofile, .zshrc) that source the user's real files; the .zshrc wrapper
-restores ZDOTDIR before sourcing FILE, so FILE and everything after it (compinit's .zcompdump, ~/.zlogin) sees the
-same environment as a normal start. The directory holds no copy of any rc content and is removed afterwards.
+holds three short wrapper files (.zshenv, .zprofile, .zshrc) that source the user's real files. Each one gives the
+user's file the ZDOTDIR a normal start would show it (unset for ~/.zshenv, what that left for ~/.zprofile), notes
+what the file leaves it as (a ~/.zprofile may set it) and puts ZDOTDIR back to the wrapper directory, so zsh reads the
+next wrapper file and not one in a ZDOTDIR the user's file just set. The .zshrc wrapper restores the user's ZDOTDIR
+before sourcing FILE, so FILE and everything after it (compinit's .zcompdump, ~/.zlogin) sees the same environment as
+a normal start. The directory holds no copy of any rc content and is removed afterwards. A start whose trace never
+saw the .zshrc wrapper run (an early exit in a start-up file, say) is reported incomplete (rc_not_reached).
 """
 import bisect
 import collections
@@ -217,6 +221,11 @@ def checkpoint_cmd(name, fd):
             "\x1d$sysparams[pid]\x1d$EPOCHREALTIME\"" % (fd, name))
 
 
+# zsh code: give ZDOTDIR back the state the user's own files left it in (unset, or this value, exported or not)
+RESTORE_USER_ZDOTDIR = ("if (( __sa_user_zd_set )); then ZDOTDIR=$__sa_user_zd;"
+                        " [[ $__sa_user_zd_type == *export* ]] && export ZDOTDIR; else unset ZDOTDIR; fi\n")
+
+
 class Wrapper:
     """Temporary ZDOTDIR whose start-up files only source the user's real ones (see the module docstring).
 
@@ -257,12 +266,23 @@ class Wrapper:
                 "ZDOTDIR=$__sa_zd\n"
                 + check_env
             ),
-            ".zprofile": '[[ -r $__sa_user_zd/.zprofile ]] && source "$__sa_user_zd/.zprofile"\n' + check_profile,
+            ".zprofile": (
+                # The user's .zprofile sees the ZDOTDIR their .zshenv left (a normal start has no wrapper), and may set
+                # it itself: whatever it leaves is where the .zshrc comes from. Then the wrapper takes over again, so
+                # that zsh reads our .zshrc next, not the one in a ZDOTDIR the .zprofile just set (which would bypass
+                # us). The unset drops the export flag the user's own ZDOTDIR may have had.
+                "if [[ -r $__sa_user_zd/.zprofile ]]; then\n"
+                "  " + RESTORE_USER_ZDOTDIR +
+                '  source "$__sa_user_zd/.zprofile"\n'
+                "  typeset -g __sa_user_zd=${ZDOTDIR:-$HOME} __sa_user_zd_set=${+ZDOTDIR} __sa_user_zd_type=${(t)ZDOTDIR}\n"
+                "  unset ZDOTDIR\n"
+                "  ZDOTDIR=$__sa_zd\n"
+                "fi\n"
+                + check_profile),
             ".zshrc": (
                 # /etc/zshrc put HISTFILE under our ZDOTDIR; point it where a normal start would.
                 '[[ $HISTFILE == "$__sa_zd/.zsh_history" ]] && HISTFILE="$__sa_user_zd/.zsh_history"\n'
-                "if (( __sa_user_zd_set )); then ZDOTDIR=$__sa_user_zd;"
-                " [[ $__sa_user_zd_type == *export* ]] && export ZDOTDIR; else unset ZDOTDIR; fi\n"
+                + RESTORE_USER_ZDOTDIR +
                 "typeset -g __sa_rc=" + rc_expr + "\n"
                 "unset __sa_zd __sa_user_zd __sa_user_zd_set __sa_user_zd_type\n"
                 + rc_record +
@@ -811,6 +831,11 @@ def measure_mode(mode, rc_abs, count_zdotdir, show_path, reader):
     entry = build_mode(mode, best.names, best.secs, lines, unattributed, show_path, reader)
     if incomplete:
         entry["incomplete"] = True
+    elif trace.rc is None:
+        # The wrapper's .zshrc never ran, so what was counted is not the start of the rc we were asked about: a start-up
+        # file ended the shell early (exit, exec) or took the start away from the wrapper in a way we do not know.
+        entry["incomplete"] = True
+        entry["rc_not_reached"] = True
     if best.background:
         entry["background"] = best.background
     if trace.broken:
@@ -823,7 +848,7 @@ def collect(rc=None, label=None):
     """Measure both ways of starting zsh. rc: another file to read instead of ~/.zshrc (e.g. a backup).
     label is accepted for the common collect() interface; it belongs to the snapshot, not this section.
     -> the snapshot's shell_start section. Optional keys: rc_found (false when no .zshrc exists) and, per mode,
-    incomplete, background, trace_broken."""
+    incomplete (with rc_not_reached when the start never got to the .zshrc), background, trace_broken."""
     rc_abs = os.path.abspath(os.path.expanduser(rc)) if rc else None
     if rc_abs and not os.path.isfile(rc_abs):
         raise FileNotFoundError("找不到要测的配置文件：" + home_short(rc_abs))
@@ -923,7 +948,10 @@ def render_text(section, max_lines=12):
     for m in section.get("modes", []):
         out.append("")
         title = catalog.MODES.get(m["mode"], m["mode"])
-        if m.get("incomplete"):
+        if m.get("rc_not_reached"):
+            out.append(f"【{title}】没量完：启动没有走到 .zshrc（某个启动文件让 shell 提前结束了，或者以别的办法绕开了本工具的包装）。"
+                       f"下面的 {m['total']} 个只是走到那一步之前的，不能当作结果。")
+        elif m.get("incomplete"):
             out.append(f"【{title}】没量完：启动过程卡住，超过时间被终止。下面的数字只是卡住之前的 {m['total']} 个。")
         else:
             out.append(f"【{title}】共 {m['total']} 个，用时 {m['secs']} 秒")

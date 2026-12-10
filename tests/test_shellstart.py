@@ -606,6 +606,73 @@ class FakeRcLiveTest(unittest.TestCase):
 # ---------------------------------------------------------------- live: this machine's own configuration
 
 
+class ZdotdirLiveTest(unittest.TestCase):
+    """Start-up files that move ZDOTDIR (a ~/.zshenv that points at ~/.config/zsh, a ~/.zprofile that sets it): the
+    user's files must see the ZDOTDIR they would see in a normal start, and the wrapper must still regain control."""
+
+    ENV = "export FROMPROFILE=1\n" + "/usr/bin/true\n" * 4
+
+    def collect(self, files, rc=None, **patches):
+        with fake_home(files) as home, contextlib.ExitStack() as stack:
+            for k, v in patches.items():
+                stack.enter_context(mock.patch.object(shellstart, k, v))
+            section = shellstart.collect(rc=os.path.join(home, rc) if rc else None)
+        self.assertEqual(schema.validate_section("shell_start", section), [])
+        return section
+
+    def test_zprofile_that_sets_zdotdir_does_not_bypass_the_wrapper(self):
+        files = {".zprofile": "export ZDOTDIR=$HOME/zdot\n", "zdot/.zshrc": "alias real=1\n",
+                 "new.zsh": "/usr/bin/true; /usr/bin/true; /usr/bin/true\n"}
+        section = self.collect(files, rc="new.zsh")  # --rc: the wrapper must still swap the rc in
+        for m in section["modes"]:
+            self.assertNotIn("incomplete", m)
+            self.assertEqual(rows(m), {("new.zsh", 1): {"true": 3}}, m["mode"])
+        plain = self.collect(files)  # no --rc: the .zshrc the shell really reads is the one in the moved ZDOTDIR
+        self.assertTrue(plain["rc"].endswith("/zdot/.zshrc"), plain["rc"])
+        self.assertNotIn("rc_found", plain)
+
+    def test_user_zprofile_sees_the_zdotdir_their_zshenv_chose(self):
+        files = {".zshenv": "export ZDOTDIR=$HOME/.config/zsh\n", ".config/zsh/.zshrc": "alias x=1\n",
+                 ".config/zsh/.zprofile": 'source "$ZDOTDIR/env.zsh"\n', ".config/zsh/env.zsh": self.ENV}
+        plain = self.collect(files)
+        via = self.collect(files, rc=".config/zsh/.zshrc")
+        for a, b in zip(plain["modes"], via["modes"]):
+            self.assertEqual(a["by_name"].get("true"), 4, a)
+            self.assertEqual(b["by_name"].get("true"), 4, b)
+            self.assertEqual(a["total"], b["total"], (a["mode"], a["total"], b["total"]))  # both ways, the same count
+            for m in (a, b):  # what a sourced file starts is charged to the line that sources it
+                self.assertEqual(rows(m), {(".zprofile", 1): {"true": 4}}, m["mode"])
+            self.assertEqual(a["unattributed"], 0)
+            self.assertEqual(b["unattributed"], 0)
+
+    def test_the_value_the_zprofile_leaves_is_what_the_rc_and_zlogin_see(self):
+        out = os.path.join(tempfile.mkdtemp(prefix="sa-zd-"), "seen")
+        self.addCleanup(shutil.rmtree, os.path.dirname(out), True)
+        files = {".zshenv": "export ZDOTDIR=$HOME/first\n",
+                 "first/.zprofile": 'print -r -- "profile:${ZDOTDIR##*/}:${(t)ZDOTDIR}" >> %s\nZDOTDIR=$HOME/second\n' % out,
+                 "first/.zshrc": "print -r -- first-rc >> %s\n" % out,
+                 "second/.zshrc": 'print -r -- "rc:${ZDOTDIR##*/}:${(t)ZDOTDIR}" >> %s\n' % out,
+                 "second/.zlogin": 'print -r -- "login:${ZDOTDIR##*/}" >> %s\n' % out}
+        self.collect(files)
+        with open(out) as fh:
+            seen = {line for line in fh.read().split("\n") if line}
+        # every start (counting runs and the traced run, both ways): the .zprofile sees what its .zshenv exported, the
+        # rc is read from where the .zprofile pointed (still exported: assigning keeps the flag), and so is .zlogin
+        self.assertEqual(seen, {"profile:first:scalar-export", "rc:second:scalar-export", "login:second"})
+
+    def test_a_start_that_never_reaches_the_rc_is_not_a_measurement(self):
+        files = {".zprofile": "exit 0\n", ".zshrc": "/usr/bin/true\n"}
+        section = self.collect(files)
+        for m in section["modes"]:
+            self.assertIs(m.get("incomplete"), True, m["mode"])
+            self.assertIs(m.get("rc_not_reached"), True, m["mode"])
+        text = shellstart.render_text(section)
+        self.assertIn("没量完", text)
+        self.assertIn("没有走到 .zshrc", text)
+        self.assertNotIn("卡住", text)
+        self.assertEqual(shellstart.incomplete_modes(section), ["notty", "tty"])
+
+
 class ShellStartLiveTest(unittest.TestCase):
     """Starts real shells with this machine's own start-up files."""
 

@@ -89,6 +89,8 @@ spawn_audit.py lines   FILE 首行 [末行]                                # 遮
 
 退出码 4 的几种情况，都会说明原因，不拿半截数字当结果：
 - `shell` / `doctor`：某种启动方式在限定时间内没有结束。快照和报告照写，那种方式带 `incomplete: true`，报告第一句就是「这次没量完」。
+- `shell` / `doctor`：某种启动方式没有走到 `.zshrc`（包装的 `.zshrc` 一直没写出「读了哪个 rc」的记录：某个启动文件里有 `exit` / `exec`，
+  或者以别的办法把启动从包装手里拿走）。同样带 `incomplete: true`，另加 `rc_not_reached: true`，说的是「没有走到 .zshrc」而不是「卡住」。
 - `compare`：某一边的 shell 超时，或者没等比较用的探针运行就退出了（配置里有 `exit` / `exec`）；没给第二个参数而 `~/.zshrc` 不存在。
 - `shims` / `hooks`：拿不到登录 shell 的 PATH（见下）。`doctor` 里某一步出错时跳过它继续，快照和报告照写，最后以 4 退出，并说明出错的那部分没有结论。（模块没装是另一回事：跳过，不影响退出码。）
 - 找不到文件、模块出错。
@@ -234,6 +236,11 @@ spawn_audit.py lines   FILE 首行 [末行]                                # 遮
   被测 shell 的行为也不变。不用 xtrace：它的输出是展开后的命令文本，而且走 stderr。
 - 进程归到哪一行：它自己写过记录（子 shell）→ 它第一条记录所在的行；否则 → 父 shell 在它启动之前的最后一条记录所在的行
   （启动时间从 libproc 读）；父进程是普通程序 → 跟父进程走；都对不上 → `unattributed`。
+- 临时 `ZDOTDIR` 里有三个包装文件（`.zshenv`、`.zprofile`、`.zshrc`），每个都只做「恢复用户的 `ZDOTDIR` → `source` 用户的文件 →
+  记下用户文件留下的 `ZDOTDIR` → 把 `ZDOTDIR` 换回包装目录」：用户的 `.zshenv` 看到的是没设 `ZDOTDIR` 的环境；用户的
+  `.zprofile` 看到的是 `.zshenv` 设的那个（`~/.config/zsh` 这类布局里 `$ZDOTDIR/env.zsh` 才找得到），它自己设了 `ZDOTDIR` 的话，
+  下一个读的 `.zshrc` 也来自那里；`.zshrc` 的包装在 `source` rc 之前把 `ZDOTDIR` 还给用户，所以 rc 和之后读的 `.zlogin` 看到的跟
+  平常一样。`compare` 用的是同一个包装（`shellstart.Wrapper`），没有自己的一份。
 - 看不到的如实说：`/etc/zshenv` 在 trap 装上之前执行，它起的进程算 `unattributed`；包装文件在每个启动文件之后各做一次
   检查，发现 trap 被删、被换或 `DEBUG_BEFORE_CMD` 被关，就写 `trace_broken`，之后的不再归因。
 - 装了 DEBUG trap 后 zsh 不再把子 shell 的最后一条命令直接 exec 掉，跟踪那一遍会多出一些替身 zsh；两遍对齐时先扣掉它们，

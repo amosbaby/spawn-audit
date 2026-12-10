@@ -133,6 +133,19 @@ class RobustnessTest(unittest.TestCase):
         self.assertLess(text.index("这次没量完"), text.index("个进程"))  # before any number
         self.assertIn("没量完：启动在限定时间内没有结束", text)
 
+    def test_a_start_that_never_reached_the_rc_is_not_called_a_hang(self):
+        snap = load("timeline-4")
+        snap["shell_start"]["modes"][0].update(incomplete=True, rc_not_reached=True)
+        self.assertEqual(schema.validate(snap), [])
+        text = visible_text(report.render([snap]))
+        self.assertIn("这次没量完", text)
+        self.assertIn("启动没有走到 .zshrc", text)
+        self.assertNotIn("限定时间内没有结束", text)
+        snap["shell_start"]["modes"][1]["incomplete"] = True  # the other way did hang
+        text = visible_text(report.render([snap]))
+        self.assertIn("启动没有走到 .zshrc", text)
+        self.assertIn("启动在限定时间内没有结束", text)
+
     def test_what_the_measurement_could_not_see_is_said(self):
         snap = load("timeline-4")
         m = snap["shell_start"]["modes"][0]

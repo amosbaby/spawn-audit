@@ -263,6 +263,23 @@ class CliTest(unittest.TestCase):
         with open(path, encoding="utf-8") as fh:
             self.assertIs(json.load(fh)["shell_start"]["modes"][1]["incomplete"], True)  # still written
 
+    def test_shell_that_never_reached_the_rc_exit_4_and_says_so(self):
+        sec = section()
+        sec["modes"][0].update(incomplete=True, rc_not_reached=True)
+        path = os.path.join(self.tmp, "s.json")
+        with mock.patch.object(shellstart, "collect", return_value=sec):
+            code, out, errs = run("shell", "--json", path)
+        self.assertEqual(code, 4)
+        self.assertIn("没有走到 .zshrc", out)
+        self.assertIn("没有走到 .zshrc", errs)
+        self.assertNotIn("卡住", errs)
+        with mock.patch.object(shellstart, "collect", return_value=sec), missing("shims", "hooks", "report"):
+            code, out, _ = run("doctor", "--out", os.path.join(self.tmp, "o"))
+        self.assertEqual(code, 4)
+        first = out.split("==== 结论\n", 1)[1].split("。", 1)[0]
+        self.assertIn("没量完", first)
+        self.assertIn("没有走到 .zshrc", first)
+
     def test_doctor_incomplete_exit_4_still_writes(self):
         out_dir = os.path.join(self.tmp, "o")
         FakeReport.calls = []

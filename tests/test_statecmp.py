@@ -14,7 +14,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from sa import statecmp
+from sa import shellstart, statecmp
 
 FIX = os.path.join(ROOT, "tests", "fixtures", "statecmp")
 HOME = os.path.expanduser("~")
@@ -276,6 +276,48 @@ class StateCompareFakeRcTest(unittest.TestCase):
                 child.wait()
         self.assert_all_gone(self.recorded_pids())
         self.assertEqual(os.listdir(tmp), [])
+
+
+class StateCompareZdotdirTest(unittest.TestCase):
+    """Start-up files that move ZDOTDIR must not take the start away from the wrapper (which swaps the rc in) and must
+    see the ZDOTDIR they would see in a normal start. A synthetic home; both ways of starting."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="sa-statecmp-home-")
+        self.addCleanup(shutil.rmtree, self.home, True)
+        patch = mock.patch.object(shellstart, "HOME", self.home)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def write(self, rel, text):
+        path = os.path.join(self.home, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(text)
+        return path
+
+    def test_a_zprofile_that_sets_zdotdir_does_not_hide_a_difference(self):
+        self.write(".zprofile", "export ZDOTDIR=$HOME/zdot\n")
+        self.write("zdot/.zshrc", "alias real=1\n")
+        old = self.write("old.zsh", "alias old=1\nexport OLDVAR=1\n")
+        new = self.write("new.zsh", "alias new=1\nexport NEWVAR=1\n")
+        result = statecmp.compare(old, new)
+        self.assertEqual(result["exit_code"], 2, statecmp.render_text(result))
+        for m in result["modes"]:
+            rows = by_key(m["sections"])
+            self.assertEqual(rows["aliases"]["removed"], ["old"], m["mode"])
+            self.assertEqual(rows["aliases"]["added"], ["new"], m["mode"])
+            self.assertEqual(rows["exported"]["added"], ["NEWVAR"], m["mode"])
+
+    def test_the_zprofile_of_a_moved_zdotdir_finds_its_own_files(self):
+        self.write(".zshenv", "export ZDOTDIR=$HOME/.config/zsh\n")
+        self.write(".config/zsh/.zprofile", 'source "$ZDOTDIR/env.zsh"\n')
+        self.write(".config/zsh/env.zsh", "export FROMPROFILE=1\n")
+        # env.zsh is only found if the .zprofile sees the ZDOTDIR the .zshenv chose; then the old rc defines nothing
+        old = self.write("old.zsh", "[[ -n $FROMPROFILE ]] || alias missing=1\n")
+        new = self.write("new.zsh", "\n")
+        result = statecmp.compare(old, new)
+        self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
 
 
 if __name__ == "__main__":
