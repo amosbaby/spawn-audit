@@ -91,7 +91,7 @@ spawn_audit.py lines   FILE 首行 [末行]                                # 遮
 - `shell` / `doctor`：某种启动方式在限定时间内没有结束。快照和报告照写，那种方式带 `incomplete: true`，报告第一句就是「这次没量完」。
 - `shell` / `doctor`：某种启动方式没有走到 `.zshrc`（包装的 `.zshrc` 一直没写出「读了哪个 rc」的记录：某个启动文件里有 `exit` / `exec`，
   或者以别的办法把启动从包装手里拿走）。同样带 `incomplete: true`，另加 `rc_not_reached: true`，说的是「没有走到 .zshrc」而不是「卡住」。
-- `compare`：某一边的 shell 超时，或者没等比较用的探针运行就退出了（配置里有 `exit` / `exec`）；没给第二个参数而 `~/.zshrc` 不存在。
+- `compare`：某一边的 shell 超时，或者探针的输出没送回来（多半是配置里有 `exit` / `exec`，shell 没等探针运行就退出了）；探针输出缺了某一段；没给第二个参数而 `~/.zshrc` 不存在。
 - `shims` / `hooks`：拿不到登录 shell 的 PATH（见下）。`doctor` 里某一步出错时跳过它继续，快照和报告照写，最后以 4 退出，并说明出错的那部分没有结论。（模块没装是另一回事：跳过，不影响退出码。）
 - 找不到文件、模块出错。
 `lines` 遇到密钥类文件或不是 shell 配置的文件，直接拒绝（64），不打开。

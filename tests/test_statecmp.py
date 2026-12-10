@@ -263,7 +263,7 @@ class StateCompareFakeRcTest(unittest.TestCase):
         self.assertEqual(result["exit_code"], 4)
         text = statecmp.render_text(result)
         for m in result["modes"]:
-            self.assertIn("用旧配置启动的 shell 没等比较用的探针运行就退出了", m["error"])
+            self.assertIn("用旧配置启动的 shell，探针的输出没送回来", m["error"])
             self.assertNotIn("用新配置", m["error"])
         self.assertNotIn("秒内没有结束", text)
 
@@ -406,6 +406,25 @@ class StateCompareKindsTest(unittest.TestCase):
         result = self.assert_found("SA_PLAIN=" + secret + "\n", "SA_PLAIN=other\ntrap 'echo " + secret + "' EXIT\n",
                                    "params", "SA_PLAIN")
         self.assertNotIn(secret, json.dumps(result, ensure_ascii=False) + statecmp.render_text(result))
+
+    def test_a_start_up_file_that_takes_fd_3_to_9_gets_no_probe_output(self):
+        # start-up files keep log files on these fds; the probe's pipe must not be one of them
+        log = os.path.join(self.home, "debug.log")
+        for fd in range(3, 10):
+            with self.subTest(fd=fd):
+                rc = self.rc("fd%d.zsh" % fd, "exec %d>>$HOME/debug.log\nexport EDITOR=vi\n" % fd)
+                result = statecmp.compare(rc, rc)
+                self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
+                with open(log) as fh:
+                    self.assertEqual(fh.read(), "")
+
+    def test_nothing_came_back_does_not_blame_a_hang_or_one_cause(self):
+        result = statecmp.compare(self.rc("exit.zsh", "exit 0\n"), self.rc("new.zsh", "\n"))
+        self.assertEqual(result["exit_code"], 4)
+        for m in result["modes"]:
+            self.assertIn("探针的输出没送回来", m["error"])
+            self.assertIn("exit", m["error"])  # the usual cause is still named, as a cause
+            self.assertNotIn("用新配置", m["error"])
 
     def test_a_file_compared_with_itself_is_identical(self):
         rc = self.rc("all.zsh", "umask 077\ncd /\nulimit -n 64\nzstyle ':completion:*' menu select\n"

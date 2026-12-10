@@ -12,12 +12,13 @@ prompts, which completion function a command uses, ulimit lines, zstyle and trap
 perl and only "name<TAB>sha256" reaches this process. A key binding's name is its keymap and key sequence (e.g. main "^R").
 Differences are reported as names (added / removed / changed); PATH as directories added / removed / reordered.
 
-The probe output reaches us through a pipe inherited as an extra fd, never through a file, so nothing of it is ever
-written to disk.
+The probe output reaches us through a pipe inherited as an extra fd (a high one, shellstart.TRACE_FD_MIN and up, so
+that no start-up file's own fd 3-9 is it), never through a file, so nothing of it is ever written to disk.
 
 compare() exit codes: 0 everything matches; 1 only the no-terminal start differs; 2 the terminal start differs;
 4 the comparison is incomplete (a start did not finish in time, or the shell exited before the probe ran).
 """
+import fcntl
 import os
 import re
 import signal
@@ -26,7 +27,7 @@ import threading
 import time
 
 from . import catalog, proctrack
-from .shellstart import HOME, MODES, ZSH, Wrapper, clean_env, finish, home_short, home_text, spawn
+from .shellstart import HOME, MODES, TRACE_FD_MIN, ZSH, Wrapper, clean_env, finish, home_short, home_text, spawn
 
 START_SECS = 90.0
 END = "@@END"
@@ -249,9 +250,13 @@ def _kill_session(sid):
 def state(rc, tty):
     """Start zsh with rc read as ~/.zshrc and run the probe.
     -> ({section: [lines]}, None), or (None, why): why is "timeout" (still running after START_SECS) or "exited" (the
-    shell ended without running the probe, e.g. the rc called exit). On a timeout or an interruption (Ctrl-C) the
+    shell ended and no probe output came back, e.g. the rc called exit before the probe ran). On a timeout or an interruption (Ctrl-C) the
     shell's whole session is killed."""
-    r, w = os.pipe()
+    r, w0 = os.pipe()
+    # Not the pipe's own number: it is a low fd (3-9 are what start-up files use for their own logs and sockets), and
+    # a start-up file that opens the same number would swallow the probe's output, or have it written into its file.
+    w = fcntl.fcntl(w0, fcntl.F_DUPFD, TRACE_FD_MIN)
+    os.close(w0)
     chunks, done = [], threading.Event()
 
     def reader():
@@ -344,8 +349,8 @@ def compare_states(old, new):
 # Why a start gave no state, by state()'s "why".
 FAILURE = {
     "timeout": "用{side}配置启动的 shell 在 {secs} 秒内没有结束，已结束它。可以再跑一次；一直这样就说明这份配置启动时卡住了",
-    "exited": "用{side}配置启动的 shell 没等比较用的探针运行就退出了，不是卡住。常见原因是这份配置（或它 source 的文件）"
-              "里有 exit 或 exec，或者某条命令让 shell 退出了",
+    "exited": "用{side}配置启动的 shell，探针的输出没送回来：shell 已经退出，不是卡住。最常见的原因是它没等探针运行就退出了"
+              "（这份配置或它 source 的文件里有 exit 或 exec，或者某条命令让 shell 退出了）；探针的输出被别处拿走了也会这样",
 }
 
 
