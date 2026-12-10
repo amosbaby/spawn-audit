@@ -1074,7 +1074,8 @@ def _footer(snaps, now, problems):
     snap_list = "".join("<li>{}{}</li>".format(esc(s["label"]), "（{}）".format(esc(fmt_time(s["created_at"])))
                                                if s["created_at"] else "") for s in snaps)
     next_steps = ('<div class="next"><p class="ff-title">接下来</p><ol>'
-                  '<li>改完后重新测一遍，生成新的快照和报告：<code>scripts/spawn_audit.py doctor</code></li>'
+                  '<li>改完后重新测一遍，生成新的快照和报告。用上次的 <code>--out</code> 目录，新快照才接得上这条时间线：'
+                  '<code>scripts/spawn_audit.py doctor --out &lt;上次的目录&gt; --label 改后</code></li>'
                   '<li>确认改前改后 shell 的最终状态一致：<code>scripts/spawn_audit.py compare &lt;改之前的备份&gt;</code></li>'
                   '</ol></div>')
     warn = ""
@@ -1090,7 +1091,9 @@ def _footer(snaps, now, problems):
         '<li>用干净的环境起 shell，分「没有终端」和「有终端」两种方式，跟踪它从启动到结束新起的每一个进程。</li>'
         '<li>用 zsh 的执行跟踪把每个进程对到启动文件里的具体一行；跟踪原文只在内存里解析，不落盘。</li>'
         '<li>垫片分别经垫片和直接调用各测一次；钩子只读配置做静态推算，不执行钩子；后台观察按父进程归类。</li>'
-        '<li>每种方式测两次，取较小的一次。数字来自单次测量，前后差一两个属于正常波动。</li></ul>'
+        '<li>每种方式测两次，取较小的一次（单次超过 5 秒就只测一次）。数字来自单次测量，前后差一两个属于正常波动。</li>'
+        '<li>数的是 <code>zsh -l -i -c true</code> 起的进程：配置加载完就退出，不画提示符，所以第一次画提示符时'
+        '（<code>precmd</code> 钩子、提示符主题）才起的进程不在「终端窗口里每次 N 个」里。</li></ul>'
         '<h3>这份报告里有什么、没有什么</h3><ul>'
         '<li>有：程序名和个数、启动文件的路径和行号、遮盖过的行文本、钩子的事件和脚本名。</li>'
         '<li>没有：密钥的值（赋值右边一律遮成 …）、命令行全文、环境变量、主机名、用户名、邮箱；家目录写成 ~。</li></ul>'
@@ -1431,7 +1434,7 @@ def render(snapshots, title=None):
         problems.append("有 {} 个快照不是对象，已略过".format(len(raw) - len(snaps)))
     if not snaps:
         body = ('<section class="hero"><h2 class="headline">没有可用的快照</h2><p class="hero-lead">'
-                '给的输入里没有能读的快照。先跑 <code>scripts/spawn_audit.py doctor</code> 生成一份。</p></section>', "")
+                '给的输入里没有能读的快照。先跑 <code>scripts/spawn_audit.py doctor --out ~/spawn-audit-out</code> 生成一份。</p></section>', "")
         empty = {"label": "无", "created_at": None, "machine": {}, "tool_version": None}
         return _page(title, "没有快照", "", body, _footer([], empty, problems))
 

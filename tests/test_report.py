@@ -227,6 +227,16 @@ class ContentTest(unittest.TestCase):
         self.assertIn("每次改动之后少了多少", text)
         self.assertIn("比「最初」的 211 个少 206 个", text)
 
+    def test_the_footer_says_how_the_numbers_were_taken_and_how_to_measure_again(self):
+        text = visible_text(report.render([load("timeline-4")]))
+        # a rerun has to use the same --out directory, or the new snapshot is not on this timeline
+        self.assertIn("spawn_audit.py doctor --out <上次的目录> --label 改后", text)
+        self.assertIn("每种方式测两次，取较小的一次（单次超过 5 秒就只测一次）", text)
+        # what the count leaves out: processes started when the prompt is first drawn
+        self.assertIn("zsh -l -i -c true", text)
+        self.assertIn("不画提示符", text)
+        self.assertIn("--out ~/spawn-audit-out", visible_text(report.render([])))  # the report with nothing in it
+
     def test_single_snapshot_has_no_trend(self):
         self.assertNotIn('id="trend"', report.render([load("timeline-4")]))
 
