@@ -646,6 +646,37 @@ class LinesCommandTest(unittest.TestCase):
                 os.symlink(os.path.join(d, target), os.path.join(d, "link-" + target + ".zsh"))
                 self.assertEqual(self.run_cli("lines", os.path.join(d, "link-" + target + ".zsh"), "1").returncode, 0, target)
 
+    def test_a_start_up_file_name_is_taken_whatever_it_points_to(self):
+        """zsh reads ~/.zshrc itself, so a link with that name is a start-up file even when the dotfiles repository calls
+        the real file something else. Any other name has to be a shell file on both ends."""
+        with tempfile.TemporaryDirectory() as d:
+            for target in ("dot_zshrc", "config", "zsh-config.txt"):
+                with open(os.path.join(d, target), "w", encoding="utf-8") as f:
+                    f.write("setopt autocd\n")
+                for name in (".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout"):
+                    link = os.path.join(d, name)
+                    os.symlink(os.path.join(d, target), link)
+                    self.assertEqual(self.run_cli("lines", link, "1").returncode, 0, (name, target))
+                    os.unlink(link)
+            with open(os.path.join(d, "settings.json"), "w", encoding="utf-8") as f:
+                f.write('{"k": "FIXTURE_VALUE"}\n')
+            os.symlink(os.path.join(d, "settings.json"), os.path.join(d, "innocent.zsh"))
+            r = self.run_cli("lines", os.path.join(d, "innocent.zsh"), "1")  # another name: both ends must be shell files
+            self.assertEqual(r.returncode, 64)
+            self.assertNotIn("FIXTURE_VALUE", r.stdout + r.stderr)
+
+    def test_a_start_up_file_name_does_not_open_a_secret_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            for target in ("credentials.json", "id_rsa", "notes.pem", "api_token.txt", ".env.production"):
+                with open(os.path.join(d, target), "w", encoding="utf-8") as f:
+                    f.write("FIXTURE_SECRET=1\n")
+                link = os.path.join(d, ".zshrc")
+                os.symlink(os.path.join(d, target), link)
+                r = self.run_cli("lines", link, "1")
+                self.assertEqual(r.returncode, 64, target)
+                self.assertNotIn("FIXTURE_SECRET", r.stdout + r.stderr, target)
+                os.unlink(link)
+
     def test_is_shell_file_checks_both_names(self):
         from sa import secretfiles
         with tempfile.TemporaryDirectory() as d:
@@ -653,6 +684,12 @@ class LinesCommandTest(unittest.TestCase):
             self.assertFalse(secretfiles.is_shell_file(os.path.join(d, "innocent.zsh")))  # dangling or not
             self.assertTrue(secretfiles.is_shell_file(os.path.join(d, "plain.zsh")))  # a file that does not exist yet
             self.assertFalse(secretfiles.is_shell_file(os.path.join(d, "settings.json")))
+            os.symlink(os.path.join(d, "dot_zshrc"), os.path.join(d, ".zshrc"))
+            self.assertTrue(secretfiles.is_shell_file(os.path.join(d, ".zshrc")))  # zsh reads that name itself
+            os.symlink(os.path.join(d, "dot_zshrc"), os.path.join(d, ".zshrc.bak-1"))
+            self.assertFalse(secretfiles.is_shell_file(os.path.join(d, ".zshrc.bak-1")))  # a backup link: the target has to look like one
+            os.symlink(os.path.join(d, "api_token.txt"), os.path.join(d, ".zlogin"))
+            self.assertFalse(secretfiles.is_shell_file(os.path.join(d, ".zlogin")))
 
 
 if __name__ == "__main__":
