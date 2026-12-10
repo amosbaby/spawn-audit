@@ -272,7 +272,11 @@ class LoginPathTest(unittest.TestCase):
 
         def interrupted(proc, end_mark, timeout):
             deadline = time.monotonic() + 5
-            while not (os.path.exists(pids) and len(open(pids).read().split()) >= 2) and time.monotonic() < deadline:
+            while time.monotonic() < deadline:
+                if os.path.exists(pids):
+                    with open(pids) as fh:
+                        if len(fh.read().split()) >= 2:
+                            break
                 time.sleep(0.05)
             raise KeyboardInterrupt
 
