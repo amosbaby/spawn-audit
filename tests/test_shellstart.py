@@ -440,7 +440,9 @@ def fake_home(files=None):
         with open(path, "w") as fh:
             fh.write(body)
     try:
-        with mock.patch.object(shellstart, "HOME", home):
+        # RUNS=1: the rc files here are deterministic, so one count per way of starting is enough (that the smaller of
+        # several runs is kept is checked on its own, in AttributionTest / SectionTest)
+        with mock.patch.object(shellstart, "HOME", home), mock.patch.object(shellstart, "RUNS", 1):
             yield home
     finally:
         shutil.rmtree(home, ignore_errors=True)
@@ -522,7 +524,7 @@ class FakeRcLiveTest(unittest.TestCase):
 
     def test_hanging_start_is_reported_incomplete_and_killed(self):
         t0 = time.monotonic()
-        section = self.collect("hang.zsh", COUNT_SECS=2.0, TRACE_SECS=3.0)
+        section = self.collect("hang.zsh", COUNT_SECS=1.5, TRACE_SECS=3.0)
         self.assertLess(time.monotonic() - t0, 30)
         for m in section["modes"]:
             self.assertIs(m.get("incomplete"), True)
