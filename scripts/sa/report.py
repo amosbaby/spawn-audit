@@ -132,6 +132,7 @@ def _norm_row(r):
         "count": max(0, count if count is not None else sum(procs.values())),
         "cause": _str(r.get("cause")),
         "recipe": _str(r.get("recipe")),
+        "outside_rc": r.get("outside_rc") is True,  # a recipe was withheld: the line is not in the rc compare swaps
     }
 
 
@@ -361,6 +362,11 @@ def _blind(now):
     return out
 
 
+def _outside_rows(now):
+    """Rows whose recipe was withheld because they are not in the rc (merged over the modes)."""
+    return _merge_rows(now, lambda r: r["outside_rc"])
+
+
 def _hero(snaps, now, todos):
     ss = now["shell_start"]
     parts = ['<p class="eyebrow">结论 · {}{}</p>'.format(
@@ -429,6 +435,9 @@ def _hero(snaps, now, todos):
         if unknown:
             reason = ("快照里没有带改法的条目，但有 {} 个进程没认出原因，见下面「<a href=\"#keep-unknown\">没认出来的</a>」。"
                       .format(fmt_n(unknown)))
+        elif ss and _outside_rows(now):
+            reason = ("有些行原因认出来了，但不在 {} 里，compare 验证不了，所以工具不给改法；其余的进程都有不改的理由。"
+                      "见下面「<a href=\"#keep\">不建议动的</a>」。".format(esc(ss["rc"])))
         elif ss:
             reason = "剩下的进程都有不改的理由，见下面「<a href=\"#keep\">不建议动的</a>」。"
         else:
@@ -623,6 +632,8 @@ def _verdict_badge(row, link=True):
     if row["recipe"]:
         text = "可以改：" + _recipe_title(row["recipe"])
         cls, href = "fix", "#fix-" + row["recipe"]
+    elif row["outside_rc"]:
+        text, cls, href = "不给改法", "keep", "#keep-outside"
     elif row["cause"]:
         text, cls, href = "不建议动", "keep", "#keep"
     else:
@@ -754,10 +765,11 @@ def _keep(now, num):
     ss = now["shell_start"]
     if not ss:
         return ""
-    kept = _merge_rows(now, lambda r: not r["recipe"] and r["cause"])
+    kept = _merge_rows(now, lambda r: not r["recipe"] and r["cause"] and not r["outside_rc"])
+    outside = _outside_rows(now)
     unknown = _merge_rows(now, lambda r: not r["recipe"] and not r["cause"])
     unattr = [(m, ss["modes"][m]["unattributed"]) for m in ss["order"] if ss["modes"][m]["unattributed"]]
-    if not kept and not unknown and not unattr:
+    if not kept and not outside and not unknown and not unattr:
         return ""
     groups, order = {}, []
     for item in kept:
@@ -773,6 +785,15 @@ def _keep(now, num):
                       .format(esc(loc(i["row"])), esc(i["row"]["text"]), _counts_text(i["counts"])) for i in groups[c])
         blocks.append('<div class="keep-group"><h3>{}</h3><p class="why">{}</p><ul>{}</ul></div>'.format(
             esc(catalog.CAUSES.get(c, c)), esc(reason), lis))
+    if outside:
+        lis = "".join('<li><code class="loc">{}</code> <code class="snip">{}</code> <span class="muted">{}</span>'
+                      ' <span class="procs">{}</span></li>'.format(
+                          esc(loc(i["row"])), esc(i["row"]["text"]), _counts_text(i["counts"]),
+                          esc(catalog.CAUSES.get(i["row"]["cause"], i["row"]["cause"]))) for i in outside)
+        blocks.append('<div class="keep-group" id="keep-outside"><h3>在 {rc} 以外的启动文件里的</h3>'
+                      '<p class="why">原因认出来了，但这些行不在 {rc} 里。compare 只能比较 {rc}（把它换成另一份再比），'
+                      '别的启动文件两边读的是同一份，所以改了这些行也验证不了；工具不给改法。</p>'
+                      '<ul>{lis}</ul></div>'.format(rc=esc(ss["rc"]), lis=lis))
     unk = ""
     if unknown or unattr:
         lis = "".join('<li><code class="loc">{}</code> <code class="snip">{}</code> <span class="muted">{}</span>'

@@ -240,6 +240,26 @@ class ContentTest(unittest.TestCase):
         self.assertIn("已经不经过它了", text)
         self.assertIn("钩子本身没有被执行", text)
 
+    def test_a_line_outside_the_rc_gets_no_fix_card_and_says_why(self):
+        snap = load("clean")
+        for m in snap["shell_start"]["modes"]:
+            for r in m["by_line"]:
+                if r["line"] == 124:
+                    r.update(file="~/.zprofile", line=2, text='eval "$(pyenv init -)"', cause="pyenv-init", recipe=None,
+                             outside_rc=True)
+        self.assertEqual(schema.validate(snap), [])
+        page = report.render([snap])
+        text = visible_text(page)
+        self.assertNotIn("可以怎么改", text)  # no fix card: the tool gives no recipe for this line
+        self.assertNotIn("可以改：", text)
+        self.assertIn("~/.zprofile:2", text)
+        self.assertIn("每次启动都执行 pyenv init", text)
+        self.assertIn("compare 只能比较 ~/.zshrc", text)
+        self.assertIn("验证不了", text)
+        self.assertNotIn("目前没有现成的改法", text)  # not filed under "leave it alone, no recipe exists"
+        self.assertIn('id="keep-outside"', page)
+        self.assertIn("不给改法", text)
+
     def test_keep_reasons_from_catalog(self):
         text = visible_text(report.render([load("timeline-4")]))
         for cause in ("secret-fetch", "per-shell-init", "system-file", "self-fork"):

@@ -721,9 +721,14 @@ def classify(path, text, procs):
     return cause
 
 
-def set_recipes(modes):
+def set_recipes(modes, rc):
     """recipe per row, after both modes are known: a prompt-only line gets tty-gate only if it also starts processes
-    without a terminal (otherwise it is already gated and there is nothing to do)."""
+    without a terminal (otherwise it is already gated and there is nothing to do).
+
+    A recipe is only given for a line in the rc itself (rc: the name the section shows it under): `compare` swaps the
+    rc for the old copy and reads every other start-up file (.zshenv, .zprofile, .zlogin, anything the rc sources) as it
+    is on both sides, so a change made anywhere else can not be verified and the tool does not offer one. Such a row
+    keeps its cause, gets recipe None and outside_rc true (written only when a recipe was withheld for this reason)."""
     notty = {}
     for m in modes:
         if m["mode"] == "notty":
@@ -735,6 +740,9 @@ def set_recipes(modes):
                 r["recipe"] = "tty-gate" if notty.get((r["file"], r["line"]), 0) > 0 else None
             else:
                 r["recipe"] = catalog.CAUSE_RECIPE.get(cause) if cause else None
+            if r["recipe"] and r["file"] != rc:
+                r["recipe"] = None
+                r["outside_rc"] = True
 
 
 # ---------------------------------------------------------------- building the section
@@ -826,7 +834,7 @@ def collect(rc=None, label=None):
                 shown["rc"] = home_short(rc_record[0])  # the file the shell really read (ZDOTDIR may move it)
                 rc_found = rc_record[1]
             modes.append(entry)
-    set_recipes(modes)
+    set_recipes(modes, shown["rc"])
     section = {"rc": shown["rc"], "modes": modes}
     if not rc_found:
         section["rc_found"] = False
@@ -877,12 +885,17 @@ def _fmt_counts(counts, limit=10):
     return text + (f"  等 {len(items)} 种" if len(items) > limit else "")
 
 
-def advice(row):
+OUTSIDE_RC = "不给改法：这一行不在 {rc} 里，而 compare 只能比较 {rc}，验证不了这个文件里的改动。"
+
+
+def advice(row, rc="~/.zshrc"):
     """One Chinese line saying why the line starts processes and what to do about it."""
     cause, recipe = row.get("cause"), row.get("recipe")
     if not cause:
         return "原因：没认出来，需要人看一下这一行。"
     head = "原因：" + catalog.CAUSES.get(cause, cause) + "。"
+    if row.get("outside_rc"):
+        return head + OUTSIDE_RC.format(rc=rc)
     if recipe:
         title = catalog.RECIPES.get(recipe, {}).get("title", recipe)
         return head + f"改法：{title}（references/recipes.md#{recipe}）"
@@ -929,7 +942,7 @@ def render_text(section, max_lines=12):
             out.append(f"    {r['file']}:{r['line']}  {_fmt_counts(r['procs'], 6)}")
             if r["text"]:
                 out.append(f"        {r['text'][:160]}")
-            out.append(f"        {advice(r)}")
+            out.append(f"        {advice(r, rc)}")
         if len(rows) > max_lines:
             rest = sum(r["count"] for r in rows[max_lines:])
             out.append(f"    其余 {len(rows) - max_lines} 行合计 {rest} 个")

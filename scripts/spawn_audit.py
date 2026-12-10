@@ -254,6 +254,30 @@ def stuck_modes(section):
     return [m.get("mode") for m in (section or {}).get("modes", []) if m.get("incomplete") is True]
 
 
+def outside_lines(section):
+    """file:line of the start-up lines whose recipe was withheld because they are not in the rc (shellstart.set_recipes),
+    in the order they first appear."""
+    seen = []
+    for m in (section or {}).get("modes", []):
+        for r in m.get("by_line", []):
+            if r.get("outside_rc") is True:
+                where = "{}:{}".format(r.get("file"), r.get("line"))
+                if where not in seen:
+                    seen.append(where)
+    return seen
+
+
+def outside_text(section, limit=3):
+    """One sentence about those lines, or ''. compare swaps only the rc, so nothing else can be verified."""
+    lines = outside_lines(section)
+    if not lines:
+        return ""
+    rc = (section or {}).get("rc") or "~/.zshrc"
+    shown = "；".join(lines[:limit]) + (f" 等 {len(lines)} 行" if len(lines) > limit else "")
+    return (f"另有 {len(lines)} 行在 {rc} 以外的启动文件里（{shown}），原因认出来了，"
+            f"但 compare 只能比较 {rc}，验证不了这些文件里的改动，所以不给改法。")
+
+
 def conclusion(snap):
     section = snap.get("shell_start")
     if not section:
@@ -288,7 +312,7 @@ def conclusion(snap):
         tail = "现在没有标了改法的地方，暂时不用改。"
     if other:
         tail += "另外 " + "，".join(other) + "（见上面对应的一步和报告）。"
-    return head + tail
+    return head + tail + outside_text(section)
 
 
 def has_todo(snap):
@@ -298,9 +322,10 @@ def has_todo(snap):
     return any(isinstance(r, dict) and r.get("recipe") for r in rows)
 
 
-def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True):
+def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True, outside=""):
     """rc: the .zshrc the measured shell really read (ZDOTDIR may put it elsewhere), as shell_start.rc shows it.
-    todo: False when nothing carries a recipe -- then nobody is told to back up and edit a file."""
+    todo: False when nothing carries a recipe -- then nobody is told to back up and edit a file.
+    outside: outside_text(): said as a last step, never as a reason to back up, edit or compare the rc."""
     me = short(os.path.abspath(sys.argv[0])) if sys.argv and sys.argv[0].endswith(".py") else "spawn_audit.py"
     me = "/usr/bin/python3 " + me  # the way every document spells it; never a bare python3 (it may be a shim)
     today = datetime.datetime.now().strftime("%Y%m%d-%H%M")  # to the minute: two backups on one day do not collide
@@ -316,11 +341,12 @@ def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True):
         ]
         return "\n".join(lines)
     if not todo:
-        lines += [
-            "  2. 现在没有标了改法的地方，不用改任何文件。",
-            f"  3. 以后装了新的命令行工具、改了 {rc} 或升级了版本管理器，再量一次："
-            f"{me} doctor --out {short(out_dir)} --label <说明>（同一个目录里的快照会排成时间线）。",
-        ]
+        items = ["现在没有标了改法的地方，不用改任何文件。"]
+        if outside:
+            items.append(outside)
+        items.append(f"以后装了新的命令行工具、改了 {rc} 或升级了版本管理器，再量一次："
+                     f"{me} doctor --out {short(out_dir)} --label <说明>（同一个目录里的快照会排成时间线）。")
+        lines += [f"  {i}. {text}" for i, text in enumerate(items, 2)]
         return "\n".join(lines)
     backup = f"{rc}.bak-{today}"
     lines += [
@@ -333,6 +359,8 @@ def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True):
         "2 = 终端里的行为变了，要回头检查或恢复备份"
         "（往 PATH 里加了目录时也是 2：只有 PATH 一项不同、且只多了你加的那个目录，就是预期的）。",
     ]
+    if outside:
+        lines.append("  6. " + outside)
     return "\n".join(lines)
 
 
@@ -391,7 +419,7 @@ def cmd_doctor(args):
     print()
     ss = snap.get("shell_start") or {}
     print(next_steps(out_dir, report_path, ss.get("rc") or "~/.zshrc", ss.get("rc_found", True) is not False,
-                     todo=has_todo(snap) or bool(stuck_modes(ss))))
+                     todo=has_todo(snap) or bool(stuck_modes(ss)), outside=outside_text(ss)))
     return EXIT_FAILED if stuck_modes(ss) or failed else EXIT_OK
 
 

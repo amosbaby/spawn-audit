@@ -193,6 +193,11 @@ spawn_audit.py lines   FILE 首行 [末行]                                # 遮
 
 - `prompt-only` 的 `recipe`：这一行在 `notty` 里也带出进程时，两种方式下都填 `tty-gate`；只在 `tty` 里带出进程
   （说明已经只在终端里加载了）时填 `null`，不算待办。
+- 只有「这一行在 `shell_start.rc` 那个文件本身里」才填 `recipe`。`compare` 只能把 rc 换成另一份来比较，`.zshenv`、
+  `.zprofile`、`.zlogin` 和 rc 用 `source` 带进来的文件两边读的都是当前那一份，改了这些文件里的行验证不了，所以这些行
+  保留 `cause`、`recipe` 填 `null`，并多一个键 `outside_rc: true`（只在「本来有改法、因为不在 rc 里而不给」时才写）。
+  终端输出、报告和「下一步」都按这个键说「不给改法」和原因，不会让人为了这些行去备份、修改或比较 rc。
+  给 `compare` 加上比较别的启动文件的能力之前，这条规则不变。
 - `shims[]`：`path` 是垫片自己，`procs`/`ms` 是经垫片调一次的开销，`direct` 是绕过垫片直接调解释器的开销。
   `active`（可选，布尔）= 在登录 shell 的 PATH 上，这个命令名最先找到的是不是这个垫片；`resolved`（可选，形状同 `direct`）=
   最先找到的那个东西和它的开销。`recipe` 只在 `active` 为真、并且量成了的时候填。

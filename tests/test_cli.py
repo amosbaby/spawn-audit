@@ -185,6 +185,42 @@ class CliTest(unittest.TestCase):
         self.assertIn("compare ~/.zshrc.bak-", out)
         self.assertNotIn("不用改任何文件", out)
 
+    def outside_section(self, also_rc_recipe=False):
+        """A snapshot whose only fixable-looking line is in ~/.zprofile (a file compare does not swap)."""
+        sec = section()
+        for m in sec["modes"]:
+            m["by_line"][0].update(file="~/.zprofile", line=2, cause="pyenv-init", recipe=None, outside_rc=True)
+        if also_rc_recipe:
+            sec["modes"][0]["by_line"][1].update(cause="nvm-auto-use", recipe="nvm-no-use")
+        return sec
+
+    def test_a_line_outside_the_rc_is_never_a_reason_to_edit_the_rc(self):
+        with mock.patch.object(shellstart, "collect", return_value=self.outside_section()), missing("shims", "hooks"), \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            code, out, _ = run("doctor", "--out", os.path.join(self.tmp, "o"), "--label", "现在")
+        self.assertEqual(code, 0)
+        self.assertNotIn("cp -p", out)  # nothing to back up, edit or compare
+        self.assertNotIn("compare ~/.zshrc.bak", out)
+        self.assertIn("不用改任何文件", out)
+        conclusion, steps = out.split("==== 结论\n", 1)[1].split("下一步：", 1)
+        for text in (conclusion, steps):
+            self.assertIn("~/.zprofile:2", text)
+            self.assertIn("compare 只能比较 ~/.zshrc", text)
+            self.assertIn("不给改法", text)
+        self.assertNotIn("标了改法，值得改", conclusion)
+
+    def test_outside_lines_are_said_next_to_a_real_todo(self):
+        with mock.patch.object(shellstart, "collect", return_value=self.outside_section(True)), missing("shims", "hooks"), \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            code, out, _ = run("doctor", "--out", os.path.join(self.tmp, "o"), "--label", "现在")
+        self.assertEqual(code, 0)
+        self.assertIn("cp -p ~/.zshrc ~/.zshrc.bak-", out)  # the rc line with a recipe: the usual steps
+        conclusion, steps = out.split("==== 结论\n", 1)[1].split("下一步：", 1)
+        self.assertIn("启动文件里有 1 行标了改法", conclusion)
+        for text in (conclusion, steps):
+            self.assertIn("~/.zprofile:2", text)
+            self.assertIn("不给改法", text)
+
     def test_doctor_with_a_part_that_failed_exits_4(self):
         from sa import shims
 

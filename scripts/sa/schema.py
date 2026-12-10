@@ -94,6 +94,7 @@ def _shell_start(errs, s):
             if cause is not None and cause not in catalog.CAUSES:
                 errs.append(f"{w}.cause: 未登记的代号 {cause}")
             _recipe(errs, w, row)
+            _flag(errs, w, row, "outside_rc")  # written only as true: a recipe was withheld, the line is not in the rc
             if count is not None:
                 if last is not None and count > last:
                     errs.append(f"{where}.by_line: 没按 count 从大到小排")

@@ -304,13 +304,57 @@ class ClassifyTest(unittest.TestCase):
 
         notty = {"mode": "notty", "by_line": [row(42, "prompt-only"), row(71, "self-fork"), row(19, "pyenv-init")]}
         tty = {"mode": "tty", "by_line": [row(42, "prompt-only"), row(44, "prompt-only"), row(9, None)]}
-        shellstart.set_recipes([notty, tty])
+        shellstart.set_recipes([notty, tty], "~/.zshrc")
         self.assertEqual(notty["by_line"][0]["recipe"], "tty-gate")  # starts processes without a terminal too
         self.assertEqual(tty["by_line"][0]["recipe"], "tty-gate")
         self.assertIsNone(tty["by_line"][1]["recipe"])  # only in the terminal: already gated
         self.assertIsNone(notty["by_line"][1]["recipe"])
         self.assertEqual(notty["by_line"][2]["recipe"], catalog.CAUSE_RECIPE["pyenv-init"])
         self.assertIsNone(tty["by_line"][2]["recipe"])
+
+    def test_set_recipes_only_for_the_file_compare_replaces(self):
+        """A recipe is given only for a line in the rc itself: compare swaps the rc and reads every other start-up file
+        as it is, so an edit anywhere else can not be verified. The cause stays; the row says why there is no recipe."""
+        def row(file, line, cause):
+            return {"file": file, "line": line, "count": 2, "cause": cause, "recipe": None}
+
+        def mode(name):
+            return {"mode": name, "by_line": [
+                row("~/.zshrc", 5, "pyenv-init"), row("~/.zprofile", 2, "pyenv-init"), row("~/.zshenv", 1, "nvm-auto-use"),
+                row("~/.dotfiles/extra.zsh", 7, "tool-init-eval"), row("~/.zprofile", 9, "prompt-only"),
+                row("/etc/zprofile", 3, "system-file"), row("~/.zlogin", 4, "per-shell-init"), row("~/.zprofile", 11, None)]}
+
+        notty, tty = mode("notty"), mode("tty")
+        shellstart.set_recipes([notty, tty], "~/.zshrc")
+        for m in (notty, tty):
+            by = {(r["file"], r["line"]): r for r in m["by_line"]}
+            self.assertEqual(by[("~/.zshrc", 5)]["recipe"], "pyenv-init-static")
+            self.assertNotIn("outside_rc", by[("~/.zshrc", 5)])
+            for key in (("~/.zprofile", 2), ("~/.zshenv", 1), ("~/.dotfiles/extra.zsh", 7), ("~/.zprofile", 9)):
+                self.assertIsNone(by[key]["recipe"], key)
+                self.assertIs(by[key]["outside_rc"], True, key)  # a recipe was withheld
+            for key in (("/etc/zprofile", 3), ("~/.zlogin", 4), ("~/.zprofile", 11)):  # no recipe to withhold
+                self.assertIsNone(by[key]["recipe"], key)
+                self.assertNotIn("outside_rc", by[key], key)
+        # another rc (ZDOTDIR, or --rc): the one the section names is the one that counts
+        other = mode("notty")
+        shellstart.set_recipes([other], "~/.config/zsh/.zshrc")
+        self.assertTrue(all(r["recipe"] is None for r in other["by_line"]))
+
+    def test_the_text_says_why_a_line_outside_the_rc_has_no_recipe(self):
+        row = {"file": "~/.zprofile", "line": 2, "text": 'eval "$(pyenv init -)"', "procs": {"bash": 7}, "count": 7,
+               "cause": "pyenv-init", "recipe": None, "outside_rc": True}
+        section = {"rc": "~/.zshrc", "modes": [{"mode": "notty", "total": 7, "secs": 0.1, "by_name": {"bash": 7},
+                                               "by_line": [row], "unattributed": 0}]}
+        self.assertEqual(schema.validate_section("shell_start", section), [])
+        text = shellstart.render_text(section)
+        self.assertIn("每次启动都执行 pyenv init", text)  # the cause is still said
+        self.assertIn("不给改法", text)
+        self.assertIn("compare 只能比较 ~/.zshrc", text)
+        self.assertIn("验证不了", text)
+        self.assertNotIn("references/recipes.md", text)  # no recipe is pointed at
+        row["outside_rc"] = "yes"
+        self.assertTrue(schema.validate_section("shell_start", section))
 
 
 class SectionTest(unittest.TestCase):
@@ -332,7 +376,7 @@ class SectionTest(unittest.TestCase):
                  for m in ("notty", "tty")]
         for m in modes:
             m.update(extra)
-        shellstart.set_recipes(modes)
+        shellstart.set_recipes(modes, "~/.zshrc")
         return {"rc": "~/.zshrc", "modes": modes}
 
     def test_section_fits_schema(self):
@@ -515,6 +559,21 @@ class FakeRcLiveTest(unittest.TestCase):
         self.assertNotIn("rc_found", section)
         for m in section["modes"]:
             self.assertEqual(rows(m), {(".zshrc", 1): {"true": 1}})
+
+    def test_a_line_in_another_start_up_file_gets_no_recipe(self):
+        files = {".zprofile": 'PATH=$HOME/bin:$PATH\neval "$(pyenv init -)"\n', ".zshrc": 'eval "$(pyenv init -)"\n',
+                 "bin/pyenv": "#!/bin/sh\n/usr/bin/true\necho :\n"}
+        with fake_home(files) as home:
+            os.chmod(os.path.join(home, "bin", "pyenv"), 0o755)
+            section = shellstart.collect()
+        self.assertEqual(schema.validate_section("shell_start", section), [])
+        for m in section["modes"]:
+            by = {(r["file"], r["line"]): r for r in m["by_line"]}
+            self.assertEqual(by[("~/.zshrc", 1)]["cause"], "pyenv-init")
+            self.assertEqual(by[("~/.zshrc", 1)]["recipe"], "pyenv-init-static")
+            self.assertEqual(by[("~/.zprofile", 2)]["cause"], "pyenv-init")
+            self.assertIsNone(by[("~/.zprofile", 2)]["recipe"])
+            self.assertIs(by[("~/.zprofile", 2)]["outside_rc"], True)
 
     def test_no_rc_at_all(self):
         with fake_home():
