@@ -483,6 +483,39 @@ class CliTest(unittest.TestCase):
             _, out, _ = run("doctor", "--out", os.path.join(self.tmp, "p"), "--label", "现在")
         self.assertIn("都来自系统自带的启动文件", out.split("下一步：", 1)[1])
 
+    HOOK_ROW = {"event": "PreToolUse", "matcher": "Bash", "source": "~/.claude/settings.json", "script": "h.sh",
+                "interpreter": "python3", "resolves_to": "/x/shim/python3", "via_shim": True, "est_procs": 12,
+                "recipe": "hook-absolute-interpreter"}
+    SHIM_ROW = {"cmd": "python3", "manager": "pyenv", "path": "~/.pyenv/shims/python3", "procs": 12, "ms": 300.0,
+                "direct": {"path": "/x/py/bin/python3", "procs": 1, "ms": 10.0}, "resolved": None,
+                "recipe": "pyenv-fast"}
+
+    def doctor_with(self, name, rows):
+        other = "shims" if name == "hooks" else "hooks"
+        with mock.patch.object(shellstart, "collect", return_value=section()), \
+                mock.patch.object(importlib.import_module("sa." + name), "collect", return_value=rows), \
+                missing(other), mock.patch.dict(sys.modules, {"sa.report": report_module}):
+            code, out, _ = run("doctor", "--out", os.path.join(self.tmp, "h-" + name), "--label", "现在")
+        return out.split("==== 结论\n", 1)[1].split("下一步：", 1)
+
+    def test_next_steps_for_a_hook_recipe_do_not_ask_for_an_rc_edit(self):
+        # no line in the rc carries a recipe; a hook does, and its change is in the hook's own file: nothing to back
+        # up, edit or compare in the rc
+        conclusion, steps = self.doctor_with("hooks", [self.HOOK_ROW])
+        self.assertIn("有 1 种改法", conclusion)
+        self.assertNotIn("现在没有标了改法的地方", steps)  # there is one
+        for text in ("cp -p", "compare", "按报告里的改法改 ~/.zshrc", "确认行为没变"):
+            self.assertNotIn(text, steps)
+        self.assertIn("钩子", steps)
+        self.assertIn("hooks", steps)
+
+    def test_next_steps_for_a_shim_recipe_still_edit_the_rc(self):
+        # the shim's recipe (pyenv-fast) is a PATH line in the rc: that one does call for backup, edit and compare
+        conclusion, steps = self.doctor_with("shims", [self.SHIM_ROW])
+        self.assertIn("有 1 种改法", conclusion)
+        for text in ("cp -p ~/.zshrc", "compare ~/.zshrc.bak"):
+            self.assertIn(text, steps)
+
     def test_interrupt_kills_measured_shells(self):
         with mock.patch.object(shellstart, "collect", side_effect=KeyboardInterrupt), \
                 mock.patch.object(shellstart, "kill_all") as kill_all:

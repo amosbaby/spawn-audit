@@ -405,15 +405,20 @@ def _rows(items):
     return [r for r in items if isinstance(r, dict)] if isinstance(items, list) else []
 
 
-def snapshot_has_recipe(snap):
-    """The same question asked of the raw snapshot, for when the report module cannot count: is there a recipe on a
-    start-up line in the rc (not outside it), on a shim that was measured, or on a hook."""
+# Recipes whose change is not made in the rc (hook-absolute-interpreter edits the hook's own settings file): they never
+# call for backing up, editing or comparing the rc. Every other recipe does (pyenv-fast adds a PATH line to it).
+NO_RC_RECIPES = {"hook-absolute-interpreter"}
+
+
+def snapshot_recipes(snap):
+    """The recipe codes found in the raw snapshot: on a start-up line in the rc (not outside it), on a shim that was
+    measured, on a hook. For when the report module cannot count, and to tell which file a recipe changes."""
+    found = []
     for m in _rows(((snap.get("shell_start") or {}).get("modes"))):
-        if any(r.get("recipe") and not r.get("outside_rc") for r in _rows(m.get("by_line"))):
-            return True
-    if any(r.get("recipe") and r.get("procs") is not None for r in _rows(snap.get("shims"))):
-        return True
-    return any(r.get("recipe") for r in _rows(snap.get("hooks")))
+        found += [r["recipe"] for r in _rows(m.get("by_line")) if r.get("recipe") and not r.get("outside_rc")]
+    found += [r["recipe"] for r in _rows(snap.get("shims")) if r.get("recipe") and r.get("procs") is not None]
+    found += [r["recipe"] for r in _rows(snap.get("hooks")) if r.get("recipe")]
+    return found
 
 
 def has_todo(snap):
@@ -422,15 +427,22 @@ def has_todo(snap):
     to count is not an answer of "nothing to do"."""
     summary = todo_summary(snap)
     if summary is None:
-        return snapshot_has_recipe(snap)
+        return bool(snapshot_recipes(snap))
     return bool(summary["recipes"])
 
 
-def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True, outside="", others=()):
+def rc_edit_called_for(snap):
+    """Whether some recipe in the snapshot is carried out in the rc (so: back it up, edit it, compare it)."""
+    return any(code not in NO_RC_RECIPES for code in snapshot_recipes(snap))
+
+
+def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True, outside="", others=(), rc_todo=True):
     """rc: the .zshrc the measured shell really read (ZDOTDIR may put it elsewhere), as shell_start.rc shows it.
     todo: False when nothing carries a recipe -- then nobody is told to back up and edit a file.
     outside: outside_text(): said as a last step, never as a reason to back up, edit or compare the rc.
-    others: other_user_files(): with no rc, the files besides the system's that the numbers come from."""
+    others: other_user_files(): with no rc, the files besides the system's that the numbers come from.
+    rc_todo: False when the to-dos are recipes that change some other file (a hook's settings): then the rc is left
+    alone and nobody is told to back it up, edit it or compare it."""
     me = short(os.path.abspath(sys.argv[0])) if sys.argv and sys.argv[0].endswith(".py") else "spawn_audit.py"
     me = "/usr/bin/python3 " + me  # the way every document spells it; never a bare python3 (it may be a shim)
     today = datetime.datetime.now().strftime("%Y%m%d-%H%M")  # to the minute: two backups on one day do not collide
@@ -453,6 +465,14 @@ def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True, ou
             items.append(outside)
         items.append(f"以后装了新的命令行工具、改了 {rc} 或升级了版本管理器，再量一次："
                      f"{me} doctor --out {short(out_dir)} --label <说明>（同一个目录里的快照会排成时间线）。")
+        lines += [f"  {i}. {text}" for i, text in enumerate(items, 2)]
+        return "\n".join(lines)
+    if not rc_todo:
+        items = [f"报告里标了改法的是钩子，改的是钩子自己的配置文件，不是 {rc}：照报告里那一项的步骤做，不用备份、改或比较 {rc}。",
+                 f"改完重新量钩子：{me} hooks（报告里说的那一项不再经过垫片就对了），或整个再量一次："
+                 f"{me} doctor --out {short(out_dir)} --label 改后"]
+        if outside:
+            items.append(outside)
         lines += [f"  {i}. {text}" for i, text in enumerate(items, 2)]
         return "\n".join(lines)
     backup = f"{rc}.bak-{today}"
@@ -539,7 +559,7 @@ def cmd_doctor(args):
     ss = snap.get("shell_start") or {}
     print(next_steps(out_dir, report_path, ss.get("rc") or "~/.zshrc", ss.get("rc_found", True) is not False,
                      todo=has_todo(snap) or bool(stuck_modes(ss)), outside=outside_text(ss),
-                     others=other_user_files(ss)))
+                     others=other_user_files(ss), rc_todo=bool(stuck_modes(ss)) or rc_edit_called_for(snap)))
     return EXIT_FAILED if stuck_modes(ss) or failed else EXIT_OK
 
 
