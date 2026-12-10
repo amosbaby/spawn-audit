@@ -1,5 +1,6 @@
 import contextlib
 import glob
+import html
 import importlib
 import io
 import json
@@ -679,6 +680,178 @@ class LinesCommandTest(unittest.TestCase):
             self.assertFalse(secretfiles.is_shell_file(os.path.join(d, ".zshrc.bak-1")))  # a backup link: the target has to look like one
             os.symlink(os.path.join(d, "api_token.txt"), os.path.join(d, ".zlogin"))
             self.assertFalse(secretfiles.is_shell_file(os.path.join(d, ".zlogin")))
+
+
+def report_fixture(name):
+    with open(os.path.join(ROOT, "tests", "fixtures", "report", name + ".json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def visible_text(page):
+    """A report page without tags, scripts and styles, entities decoded (roughly what a reader sees)."""
+    page = re.sub(r"<(script|style)\b.*?</\1>", " ", page, flags=re.S)
+    return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", page)))
+
+
+class SkillContractTest(unittest.TestCase):
+    """SKILL.md sends the agent looking for exact phrases in the tool's output ("if the output says X, do Y"). This is
+    the list of those phrases and the outputs that must contain them: change the wording of one and the agent's steps
+    quietly stop working. Keep it in step with SKILL.md both ways: when a quoted phrase in SKILL.md changes, change it
+    here too (and the other way round). SKILL.md itself is not parsed; this table is written by hand."""
+
+    @classmethod
+    def setUpClass(cls):
+        from sa import hooks, shims
+        cls.tmp = tempfile.mkdtemp(prefix="sa-contract-")
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, True)
+        rich = section()  # one start-up section that has every kind of line the agent is told about
+        notty, tty = rich["modes"]
+        notty["by_line"][0].update(cause="nvm-auto-use", recipe="nvm-no-use")
+        notty["by_line"][1].update(cause=None, recipe=None)
+        notty["by_line"].append({"file": "~/.zprofile", "line": 2, "text": "eval \"$(pyenv init -)\"", "procs": {"pyenv": 1},
+                                 "count": 1, "cause": "pyenv-init", "recipe": None, "outside_rc": True})
+        notty["total"] += 1
+        notty["by_name"]["pyenv"] = 1
+        tty["trace_broken"] = {"file": "~/.zshrc", "line": 30}
+        stuck, unreached, norc = section(), section(), section()
+        stuck["modes"][1]["incomplete"] = True
+        unreached["modes"][0].update(incomplete=True, rc_not_reached=True)
+        norc["rc_found"] = False
+
+        def with_section(sec, name="timeline-4"):
+            snap = report_fixture(name)
+            snap["shell_start"] = sec
+            return snap
+
+        shim_row = {"cmd": "python3", "manager": "pyenv", "path": "~/.pyenv/shims/python3", "procs": 0, "ms": 0,
+                    "error": "没量成：调用失败（退出码 1）", "recipe": None, "direct": None}
+        hook_rows = [
+            {"event": "Stop", "matcher": "", "source": "settings", "script": "a.sh", "interpreter": None, "resolves_to": None,
+             "via_shim": False, "est_procs": None, "recipe": None},
+            {"event": "Stop", "matcher": "", "source": "settings", "script": "b.sh", "interpreter": "python3",
+             "resolves_to": "~/.pyenv/shims/python3", "via_shim": True, "est_procs": None,
+             "note": "没量（路径来自钩子，不执行）", "recipe": "pyenv-fast"}]
+        timeline = report_fixture("timeline-1")
+        measured_hooks = report_fixture("hooks-many")  # one hook with an interpreter that was not measured
+        row = next(h for h in measured_hooks["hooks"] if h["interpreter"])
+        row["est_procs"], row["note"] = None, hook_rows[1]["note"]
+        snap_path = os.path.join(cls.tmp, "a.json")
+        with open(snap_path, "w", encoding="utf-8") as fh:
+            json.dump({"schema": 1, "tool_version": "0", "created_at": "x", "label": "一", "machine": MACHINE}, fh)
+
+        def login_error():
+            with mock.patch.object(shims.subprocess, "Popen", side_effect=OSError(2, "No such file")):
+                try:
+                    shims.login_info()
+                except shims.LoginPathError as e:
+                    return str(e)
+
+        def doctor_with_failed_shims():
+            def boom(**_):
+                raise shims.LoginPathError(login_error())
+            with mock.patch.object(shellstart, "collect", return_value=section()), \
+                    mock.patch.object(shims, "collect", side_effect=boom), missing("hooks"), \
+                    mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+                return run("doctor", "--out", os.path.join(cls.tmp, "doctor"), "--label", "现在")[1]
+
+        compare_result = {"old": "o", "new": "n", "exit_code": 4, "modes": [
+            {"mode": "notty", "secs": 0.1, "same": False, "sections": [], "error": statecmp.FAILURE["exited"].format(side="旧", secs=90)}]}
+        with open(os.path.join(ROOT, "assets", "pyenv-fast", "check.py"), encoding="utf-8") as fh:
+            check_py = fh.read()
+        real_import = importlib.import_module
+
+        def fake_import(name, *a, **kw):
+            if name == "sa.report":
+                raise SyntaxError("invalid syntax")
+            return real_import(name, *a, **kw)
+
+        with mock.patch.object(spawn_audit.importlib, "import_module", side_effect=fake_import):
+            broken_module = run("report", snap_path, "-o", os.path.join(cls.tmp, "r.html"))[2]
+        with mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            directory = run("report", snap_path, "-o", cls.tmp)[2]
+        outside_snap = {"schema": 1, "shell_start": rich, "machine": MACHINE}
+
+        cls.out = {
+            "shell": shellstart.render_text(rich),
+            "shell-stuck": shellstart.render_text(stuck),
+            "shell-unreached": shellstart.render_text(unreached),
+            "shell-no-rc": shellstart.render_text(norc),
+            "conclusion-stuck": spawn_audit.conclusion(with_section(stuck)),
+            "conclusion-unreached": spawn_audit.conclusion(with_section(unreached)),
+            "conclusion-todo": spawn_audit.conclusion(timeline),
+            "conclusion-unknown": spawn_audit.conclusion(report_fixture("minimal")),
+            "conclusion-clean": spawn_audit.conclusion(report_fixture("clean")),
+            "conclusion-outside": spawn_audit.conclusion(outside_snap),
+            "next-steps": spawn_audit.next_steps(cls.tmp, os.path.join(cls.tmp, "report.html")),
+            "next-steps-none": spawn_audit.next_steps(cls.tmp, None, todo=False, outside=spawn_audit.outside_text(rich)),
+            "next-steps-no-rc": spawn_audit.next_steps(cls.tmp, None, rc_found=False),
+            "report": visible_text(report_module.render([with_section(rich, "timeline-1")])),
+            "report-todo": visible_text(report_module.render([timeline])),
+            "report-stuck": visible_text(report_module.render([with_section(stuck)])),
+            "report-unreached": visible_text(report_module.render([with_section(unreached)])),
+            "report-no-rc": visible_text(report_module.render([with_section(norc)])),
+            "report-unknown": visible_text(report_module.render([report_fixture("minimal")])),
+            "report-clean": visible_text(report_module.render([report_fixture("clean")])),
+            "shims": shims.render_text([shim_row, timeline["shims"][0]]),
+            "shims-report": visible_text(report_module.render([dict(report_fixture("timeline-4"), shims=[shim_row])])),
+            "hooks": hooks.render_text(hook_rows),
+            "hooks-report": visible_text(report_module.render([measured_hooks])),
+            "doctor-skipped": doctor_with_failed_shims(),
+            "login-error": login_error(),
+            "compare-exited": statecmp.render_text(compare_result),
+            "report-directory": directory,
+            "report-broken-module": broken_module,
+            "check-py": check_py,
+        }
+
+    # phrase -> the outputs that must contain it. Where SKILL.md quotes a phrase with "…" or N, M, U in it, the
+    # pattern below is a regular expression with the same shape.
+    TABLE = [
+        # step 2: has the measurement finished?
+        ("这次没量完", ["conclusion-stuck", "conclusion-unreached", "report-stuck", "report-unreached"]),
+        ("没量完：", ["shell-stuck", "shell-unreached"]),
+        ("没有走到 .zshrc", ["shell-unreached", "conclusion-unreached", "report-unreached"]),
+        ("跳过了：", ["doctor-skipped"]),
+        ("没拿到登录 shell 的 PATH", ["doctor-skipped", "login-error"]),
+        ("没有找到 shell 配置文件", ["shell-no-rc", "next-steps-no-rc", "report-no-rc"]),
+        ("这份配置改了跟踪设置", ["shell", "report"]),
+        ("没对到具体行", ["shell", "report"]),
+        # what to do about each line
+        ("改法：", ["shell"]),
+        ("可选改法：", ["shims", "hooks"]),
+        ("原因：没认出来", ["shell"]),
+        ("没认出用的是哪个解释器", ["hooks"]),
+        ("没量（路径来自钩子，不执行）", ["hooks", "hooks-report"]),
+        ("没量成", ["shims", "shims-report"]),
+        ("最该先改", ["report-todo"]),
+        ("不用改", ["shell", "next-steps"]),
+        # a line outside the rc: no recipe, and the sentence says why
+        ("不给改法：这一行不在 ~/.zshrc 里，而 compare 只能比较 ~/.zshrc", ["shell"]),
+        ("compare 只能比较 ~/.zshrc，验证不了这些文件里的改动，所以不给改法", ["conclusion-outside", "next-steps-none"]),
+        ("~/.zprofile:2", ["conclusion-outside", "next-steps-none"]),
+        # the to-do count, said by the terminal conclusion and the first screen of the report alike
+        (r"有 \d+ 种改法，涉及 \d+ 处", ["conclusion-todo", "report-todo"]),
+        (r"另有 \d+ 个进程没认出原因", ["conclusion-unknown", "report-unknown"]),
+        ("没有需要改的", ["conclusion-clean", "report-clean"]),
+        # the other commands
+        ("探针的输出没送回来", ["compare-exited"]),
+        ("输出位置写不了", ["report-directory"]),
+        ("这一项出错了", ["report-broken-module"]),
+        # step 5: check.py names the missing links in English
+        ("no fast link for:", ["check-py"]),
+    ]
+
+    def test_every_phrase_is_in_the_outputs_that_must_say_it(self):
+        for phrase, where in self.TABLE:
+            for name in where:
+                with self.subTest(phrase=phrase, output=name):
+                    self.assertTrue(re.search(phrase, self.out[name]) if "\\d" in phrase else phrase in self.out[name],
+                                    "%r is not in the %s output:\n%s" % (phrase, name, self.out[name][:1500]))
+
+    def test_the_old_wording_is_gone(self):
+        for name, text in self.out.items():
+            with self.subTest(output=name):
+                self.assertNotIn("没能对应", text)  # the terminal used to say this where the report said 没对到具体行
 
 
 if __name__ == "__main__":
