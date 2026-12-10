@@ -1,5 +1,6 @@
 import contextlib
 import glob
+import importlib
 import io
 import json
 import os
@@ -94,6 +95,43 @@ class CliTest(unittest.TestCase):
             self.assertEqual(run("watch", "--secs", "1")[0], 3)
         with missing("report"):
             self.assertEqual(run("report", "a.json", "-o", os.path.join(self.tmp, "r.html"))[0], 3)
+
+    def broken(self, name, error):
+        """import_module that fails for sa.<name> with `error`, as a module with a mistake in it does."""
+        real = importlib.import_module
+
+        def fake(module, *a, **kw):
+            if module == "sa." + name:
+                raise error
+            return real(module, *a, **kw)
+        return mock.patch.object(spawn_audit.importlib, "import_module", side_effect=fake)
+
+    def test_a_broken_module_is_an_error_not_a_missing_one(self):
+        snap = os.path.join(self.tmp, "a.json")
+        with open(snap, "w", encoding="utf-8") as fh:
+            json.dump({"schema": 1, "tool_version": "0", "created_at": "x", "label": "一", "machine": MACHINE}, fh)
+        for error in (SyntaxError("invalid syntax"), ModuleNotFoundError("No module named 'elsewhere'", name="elsewhere"),
+                      ImportError("cannot import name 'x'")):
+            with self.subTest(error=type(error).__name__), self.broken("report", error):
+                code, _, errs = run("report", snap, "-o", os.path.join(self.tmp, "r.html"))
+            self.assertEqual(code, 4)
+            self.assertIn("出错", errs)
+            self.assertIn(type(error).__name__, errs)
+            self.assertNotIn("还没有安装", errs)
+
+    def test_doctor_counts_a_broken_module_as_a_failed_part(self):
+        for name in ("report", "shims"):
+            with self.subTest(module=name), \
+                    mock.patch.object(shellstart, "collect", return_value=section()), \
+                    self.broken(name, SyntaxError("invalid syntax")), \
+                    missing(*[n for n in ("shims", "hooks") if n != name]):
+                code, out, errs = run("doctor", "--out", os.path.join(self.tmp, "o-" + name), "--label", "现在")
+            self.assertEqual(code, 4, out + errs)
+            self.assertIn("出错", out)
+            self.assertIn("出错的那几部分没有结论，不等于没问题", out)
+            self.assertNotIn(spawn_audit.MODULES[name][1] + "：未安装", out)
+            self.assertIn(spawn_audit.MODULES[name][1] + "：出错（SyntaxError", out)
+            self.assertEqual(len(glob.glob(os.path.join(self.tmp, "o-" + name, "snapshot-*.json"))), 1)  # still written
 
     def test_shell_prints_and_writes_snapshot(self):
         path = os.path.join(self.tmp, "sub", "s.json")

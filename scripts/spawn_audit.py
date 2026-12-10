@@ -50,15 +50,31 @@ def err(text):
     print(text, file=sys.stderr)
 
 
+class ModuleBroken(Exception):
+    """sa.<name> exists but cannot be used (a mistake inside it, an import it needs that is missing, a function it
+    must provide that is not there). Not the same as "not installed": that one is a result, this is an error.
+    str() is the reason, with the home directory written as ~."""
+
+    def __init__(self, name, why):
+        super().__init__(why)
+        self.name = name
+
+
 def load(name):
-    """Import sa.<name> only when a command needs it. None if it is missing, cannot be imported, or lacks the
-    functions docs/DESIGN.md promises (another person may still be writing it)."""
+    """Import sa.<name> only when a command needs it (a test swaps modules in through sys.modules, and doctor goes on
+    with the other parts when one fails). None only when the module does not exist; a module that exists but cannot
+    be imported, or lacks the functions docs/DESIGN.md promises, raises ModuleBroken."""
     try:
         mod = importlib.import_module("sa." + name)
-    except Exception:  # noqa: BLE001 - a half-written module must not take the other commands down
-        return None
-    if any(not callable(getattr(mod, f, None)) for f in MODULES[name][0]):
-        return None
+    except ModuleNotFoundError as e:
+        if e.name == "sa." + name:  # also what `sys.modules["sa.x"] = None` raises
+            return None
+        raise ModuleBroken(name, failure_text(e)) from None
+    except Exception as e:  # noqa: BLE001 - whatever is wrong inside the module
+        raise ModuleBroken(name, failure_text(e)) from None
+    missing = [f for f in MODULES[name][0] if not callable(getattr(mod, f, None))]
+    if missing:
+        raise ModuleBroken(name, "缺 " + "、".join(missing))
     return mod
 
 
@@ -69,15 +85,19 @@ def not_installed(name):
 
 def failure_text(exc):
     """A one-line reason for an error inside a module, with the home directory written as ~."""
+    if isinstance(exc, ModuleBroken):
+        return str(exc)
     text = str(exc).replace(HOME, "~").splitlines()[0][:200] if str(exc) else ""
     return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
 def new_snapshot(label):
     now = datetime.datetime.now().astimezone()
-    shellstart = load("shellstart")
-    machine = shellstart.machine_info() if shellstart and hasattr(shellstart, "machine_info") else {
-        "os": "macOS", "arch": "?", "cores": 0, "mem_gb": 0, "zsh": None}
+    try:
+        shellstart = load("shellstart")
+    except ModuleBroken:  # the step that needs it reports the error; the snapshot is still written
+        shellstart = None
+    machine = shellstart.machine_info() if shellstart else {"os": "macOS", "arch": "?", "cores": 0, "mem_gb": 0, "zsh": None}
     return {"schema": schema.SCHEMA, "tool_version": sa.VERSION, "created_at": now.isoformat(timespec="seconds"),
             "label": label or now.strftime("%Y-%m-%d %H:%M"), "machine": machine}
 
@@ -391,12 +411,12 @@ def cmd_doctor(args):
     for i, (name, key, kwargs) in enumerate(steps, 1):
         title = MODULES[name][1]
         print(f"\n==== 第 {i} 步：{title}")
-        mod = load(name)
-        if not mod:
-            print("（未安装，跳过）")
-            skipped.append(f"{title}：未安装")
-            continue
         try:
+            mod = load(name)
+            if not mod:
+                print("（未安装，跳过）")
+                skipped.append(f"{title}：未安装")
+                continue
             section = mod.collect(**kwargs)
         except Exception as e:  # noqa: BLE001
             print("（出错，跳过：" + failure_text(e) + "）")
@@ -411,20 +431,21 @@ def cmd_doctor(args):
     write_snapshot(snap_path, snap)
 
     report_path = None
-    rep = load("report")
-    if not rep:
-        skipped.append("HTML 报告：未安装")
-    else:
-        paths = sorted(glob.glob(os.path.join(out_dir, "snapshot-*.json")))  # names sort by time -> a timeline
-        try:
+    try:
+        rep = load("report")
+        if not rep:
+            skipped.append("HTML 报告：未安装")
+        else:
+            paths = sorted(glob.glob(os.path.join(out_dir, "snapshot-*.json")))  # names sort by time -> a timeline
             snaps = load_snapshots(paths)
             html = rep.render(snaps, title=None)
             report_path = os.path.join(out_dir, "report.html")
             with open(report_path, "w", encoding="utf-8") as fh:
                 fh.write(html)
-        except Exception as e:  # noqa: BLE001
-            skipped.append(f"HTML 报告：出错（{failure_text(e)}）")
-            report_path = None
+    except Exception as e:  # noqa: BLE001
+        skipped.append(f"HTML 报告：出错（{failure_text(e)}）")
+        failed = failed or isinstance(e, ModuleBroken)  # a report that could not be drawn is not a failed measurement
+        report_path = None
 
     print("\n==== 结论")
     print(conclusion(snap))
@@ -534,6 +555,9 @@ def main(argv=None):
         args.snapshots = [os.path.expanduser(p) for p in args.snapshots]
     try:
         return args.func(args)
+    except ModuleBroken as e:
+        err(f"「{MODULES[e.name][1]}」这一项出错了，这条命令现在用不了：{e}")
+        return EXIT_FAILED
     except KeyboardInterrupt:
         ss = sys.modules.get("sa.shellstart")
         if ss is not None:
