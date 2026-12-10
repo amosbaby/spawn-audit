@@ -1,7 +1,6 @@
 import json
 import os
 import pty
-import pwd
 import re
 import shutil
 import subprocess
@@ -13,6 +12,8 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from support import private_hits  # noqa: E402
 from sa import schema, shims
 
 
@@ -369,14 +370,6 @@ class LiveFakeShimTest(FakeHome):
         self.assertEqual(r["recipe"], "pyenv-fast")
 
 
-def assert_private(test, text):
-    """Neither the home directory nor the user name, as a word of its own, appears in text."""
-    user = pwd.getpwuid(os.getuid()).pw_name
-    test.assertNotIn(os.path.expanduser("~"), text)
-    test.assertNotIn("/Users/" + user, text)
-    test.assertIsNone(re.search(r"(?<![A-Za-z0-9_.-])%s(?![A-Za-z0-9_-])" % re.escape(user), text))
-
-
 class LiveShimsTest(unittest.TestCase):
     """This machine's shims, as they are."""
 
@@ -384,7 +377,7 @@ class LiveShimsTest(unittest.TestCase):
         rows = shims.collect()
         self.assertEqual(schema.validate_section("shims", rows), [])
         text = json.dumps(rows, ensure_ascii=False) + shims.render_text(rows)
-        assert_private(self, text)
+        self.assertEqual(private_hits(text), [])
         for r in rows:
             if r["manager"] == "pyenv" and r["direct"]:
                 self.assertGreater(r["procs"], r["direct"]["procs"])

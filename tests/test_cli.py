@@ -4,11 +4,9 @@ import importlib
 import io
 import json
 import os
-import pwd
 import re
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -18,6 +16,8 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from support import private_hits  # noqa: E402
 import spawn_audit  # noqa: E402
 from sa import report as report_module, schema, shellstart, statecmp  # noqa: E402
 
@@ -459,18 +459,6 @@ class CliTest(unittest.TestCase):
             self.assertEqual(FakeReport.calls, [["二", "一"]])  # the order given on the command line
             self.assertTrue(os.path.isfile(out_html))
             self.assertEqual(run("report", os.path.join(self.tmp, "missing.json"), "-o", out_html)[0], 4)
-
-
-def private_hits(text):
-    """Private bits found in text: the home directory, any /Users/<name>, the user name or host name as a word."""
-    hits = []
-    if HOME in text:
-        hits.append("home")
-    hits += re.findall(r"/Users/[^/\s\"']+", text)
-    for word in (pwd.getpwuid(os.getuid()).pw_name, socket.gethostname().split(".")[0]):
-        if len(word) > 1 and re.search(r"(?<![\w.-])" + re.escape(word) + r"(?![\w.-])", text):
-            hits.append("user or host name")
-    return hits
 
 
 class CliLiveTest(unittest.TestCase):

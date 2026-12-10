@@ -1,7 +1,5 @@
 import json
 import os
-import pwd
-import re
 import subprocess
 import sys
 import threading
@@ -11,6 +9,8 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from support import private_hits  # noqa: E402
 from sa import proctrack, schema, watch
 
 FIX = os.path.join(ROOT, "tests", "fixtures", "watch", "events.json")
@@ -236,9 +236,7 @@ class LiveWatchTest(unittest.TestCase):
         self.assertGreaterEqual(len(ours), 15)  # each lives 0.3 s, polls are 0.05 s apart: the polling sees them
         self.assertLessEqual(s["seen"], len(seen_new) - len(ours))  # ...and the breakdown leaves them out
         out = json.dumps(s, ensure_ascii=False) + watch.render_text(s)
-        user = pwd.getpwuid(os.getuid()).pw_name
-        self.assertNotIn("/Users/" + user, out)
-        self.assertIsNone(re.search(r"(?<![A-Za-z0-9_.-])%s(?![A-Za-z0-9_-])" % re.escape(user), out))
+        self.assertEqual(private_hits(out), [])
 
     def test_collect_root(self):
         p = subprocess.Popen(["/bin/sh", "-c", "/bin/sleep 0.4; /bin/sleep 0.4; /bin/sleep 0.4"])

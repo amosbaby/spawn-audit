@@ -4,7 +4,6 @@ import os
 import pwd
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -16,6 +15,8 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from support import private_hits  # noqa: E402
 from sa import catalog, proctrack, schema, shellstart
 
 FIX_DIR = os.path.join(ROOT, "tests", "fixtures", "shellstart")
@@ -37,20 +38,6 @@ def load_fixture():
 
 def as_refs(lines):
     return {f"{p}:{n}": dict(c) for (p, n), c in lines.items()}
-
-
-def private_hits(text):
-    """Private bits found in text: the home directory, any /Users/<name>, the user name or host name as a word."""
-    hits = []
-    if HOME in text:
-        hits.append("home")
-    hits += re.findall(r"/Users/[^/\s\"']+", text)
-    if re.search(r"(?<![\w.-])" + re.escape(USER) + r"(?![\w.-])", text):
-        hits.append("user name")
-    host = socket.gethostname().split(".")[0]
-    if len(host) > 3 and re.search(r"(?<![\w.-])" + re.escape(host) + r"(?![\w.-])", text):
-        hits.append("host name")
-    return hits
 
 
 class TraceParsingTest(unittest.TestCase):

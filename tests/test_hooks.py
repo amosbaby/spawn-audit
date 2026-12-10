@@ -1,6 +1,5 @@
 import json
 import os
-import pwd
 import re
 import shutil
 import sys
@@ -10,6 +9,8 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from support import private_hits  # noqa: E402
 from sa import hooks, schema, shims
 
 FIX = os.path.join(ROOT, "tests", "fixtures", "hooks")
@@ -402,9 +403,7 @@ class LiveHooksTest(unittest.TestCase):
         rows = hooks.collect()
         self.assertEqual(schema.validate_section("hooks", rows), [])
         out = json.dumps(rows, ensure_ascii=False) + hooks.render_text(rows)
-        user = pwd.getpwuid(os.getuid()).pw_name
-        self.assertNotIn("/Users/" + user, out)
-        self.assertIsNone(re.search(r"(?<![A-Za-z0-9_.-])%s(?![A-Za-z0-9_-])" % re.escape(user), out))
+        self.assertEqual(private_hits(out), [])
 
 
 if __name__ == "__main__":

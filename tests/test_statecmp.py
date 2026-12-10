@@ -1,11 +1,9 @@
 import hashlib
 import json
 import os
-import pwd
 import re
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -15,6 +13,8 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from support import private_hits  # noqa: E402
 from sa import shellstart, statecmp
 
 FIX = os.path.join(ROOT, "tests", "fixtures", "statecmp")
@@ -151,21 +151,12 @@ class ParseAndDiffTest(unittest.TestCase):
         self.assertIn("第二个参数", str(cm.exception))
 
 
-def private_bits():
-    bits = [HOME, "/Users/", pwd.getpwuid(os.getuid()).pw_name]
-    host = socket.gethostname().split(".")[0]
-    if len(host) > 3:
-        bits.append(host)
-    return bits
-
-
 class StateCompareLiveTest(unittest.TestCase):
     """Starts real shells on this machine."""
 
     def check_private(self, result):
         text = json.dumps(result, ensure_ascii=False) + statecmp.render_text(result)
-        for bit in private_bits():
-            self.assertNotIn(bit, text)
+        self.assertEqual(private_hits(text), [])
 
     def test_same_file_is_identical(self):
         rc = os.path.join(HOME, ".zshrc")
