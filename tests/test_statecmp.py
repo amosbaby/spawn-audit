@@ -205,8 +205,9 @@ def alive(pid):
     return True
 
 
-class StateCompareFakeRcTest(unittest.TestCase):
-    """Starts real shells with rc files written here (the user's own ~/.zshenv etc. still run, as in a real compare)."""
+class StateCompareLiveFakeRcTest(unittest.TestCase):
+    """Starts real shells with rc files written here. The home directory is the real one: the user's own ~/.zshenv,
+    ~/.zprofile and ~/.zlogin still run, as in a real compare (hence Live in the name)."""
 
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="sa-statecmp-test-")
