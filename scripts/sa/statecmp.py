@@ -90,15 +90,16 @@ NORMALISE = r"s{/dev/ttys\d+}{/dev/ttys*}g; s{fnm_multishells/\d+_\d+}{fnm_multi
 #   R<TAB>name<TAB>value     one item; name and value were escaped in the shell (\ newline tab NUL) so neither holds a
 #                            raw tab or newline and a value can never spill into the next record
 #   K<TAB>keymap             the lines that follow are `bindkey -M keymap` output: "key" binding, or "a"-"b" binding
-#   Z<TAB>line               one line of `zstyle -L`: named by the style and a short digest of the pattern
+#   Z<TAB>line               one line of `zstyle -L`: named by the style (with -e if it is an -e style) and a short
+#                            digest of the pattern
 # Output: "name<TAB>sha256 of the normalised value". A binding or zstyle line that does not parse is named by keymap
 # (or "zstyle") and a short digest of the line, so nothing of it is printed either way. In the raw string below
 # \x27 is the single quote: the whole program sits inside a single-quoted shell word.
 DIGEST = ("/usr/bin/perl -MDigest::SHA=sha256_hex -ne '"
           "chomp; if (/^S\\t(.*)/s) { print \"\\@\\@$1\\n\"; undef $m; next } if (/^K\\t(.*)/s) { $m = $1; next } "
           "if (/^R\\t([^\\t]*)\\t(.*)/s) { ($k, $v) = ($1, $2) } "
-          r'''elsif (/^Z\t(.*)/s) { $v = $1; if ($v =~ /^zstyle\s+(\x27(?:[^\x27]|\x27\\\x27\x27)*\x27|\S+)\s+(\S+)/) '''
-          r'''{ $k = "zstyle $2 #" . substr(sha256_hex($1), 0, 6) } else { $k = "zstyle ?" . substr(sha256_hex($v), 0, 8) } } '''
+          r'''elsif (/^Z\t(.*)/s) { $v = $1; if ($v =~ /^zstyle\s+(?:(-e)\s+)?(\x27(?:[^\x27]|\x27\\\x27\x27)*\x27|\S+)\s+(\S+)/) '''
+          r'''{ $k = "zstyle " . ($1 ? "-e " : "") . "$3 #" . substr(sha256_hex($2), 0, 6) } else { $k = "zstyle ?" . substr(sha256_hex($v), 0, 8) } } '''
           "elsif (defined $m && /^(\"(?:[^\"\\\\]|\\\\.)*\"(?:-\"(?:[^\"\\\\]|\\\\.)*\")?) (.*)/s) { ($k, $v) = (\"$m $1\", $2) } "
           "else { ($k, $v) = (($m // \"?\") . \" ?\" . substr(sha256_hex($_), 0, 8), $_) } "
           "$_ = $v; " + NORMALISE + " print \"$k\\t\", sha256_hex($_), \"\\n\"'")

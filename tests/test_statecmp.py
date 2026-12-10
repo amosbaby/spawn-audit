@@ -389,6 +389,25 @@ class StateCompareKindsTest(unittest.TestCase):
         self.assertNotIn(self.SECRET, text)  # no value reaches the output, whatever kind of state it was in
         self.assertNotIn(":completion", text)
 
+    def test_zstyle_e_styles_under_one_pattern_are_told_apart(self):
+        # `zstyle -L` prints an -e style as "zstyle -e PATTERN STYLE CODE": the flag is part of the name, the pattern
+        # is only a digest, and two -e styles under one pattern are two items
+        dg = hashlib.sha256(b":plugin:x").hexdigest()[:6]  # zsh prints a plain pattern without the quotes
+        old = self.rc("old.zsh", "zstyle -e ':plugin:x' s1 'reply=(old)'\nzstyle -e ':plugin:x' s2 'reply=(y)'\n"
+                                 "zstyle ':plugin:x' s3 plain\n")
+        new = self.rc("new.zsh", "zstyle -e ':plugin:x' s1 'reply=(CHANGED)'\nzstyle -e ':plugin:x' s2 'reply=(y)'\n"
+                                 "zstyle -e ':plugin:x' s3 'reply=(plain)'\n")
+        result = statecmp.compare(old, new)
+        self.assertEqual(result["exit_code"], 2, statecmp.render_text(result))
+        for m in result["modes"]:
+            self.assertIsNone(m["error"], m)
+            row = by_key(m["sections"])["zstyle"]
+            self.assertEqual(row["changed"], ["zstyle -e s1 #" + dg])  # s2 did not change, s1 did
+            self.assertEqual(row["added"], ["zstyle -e s3 #" + dg])  # plain -> -e is a different item
+            self.assertEqual(row["removed"], ["zstyle s3 #" + dg])
+        text = json.dumps(result, ensure_ascii=False) + statecmp.render_text(result)
+        self.assertNotIn("plugin", text)  # no pattern text in the output
+
     def test_a_start_up_file_that_takes_fd_3_to_9_gets_no_probe_output(self):
         # start-up files keep log files on these fds; the probe's pipe must not be any of them
         log = os.path.join(self.home, "debug.log")
