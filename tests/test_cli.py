@@ -459,6 +459,30 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn("cp -p", out)
 
+    def test_without_an_rc_the_next_steps_name_the_other_user_files_the_numbers_come_from(self):
+        # no .zshrc, but a .zprofile that starts processes: the numbers do not all come from the system's files
+        sec = self.outside_section()
+        sec["rc_found"] = False
+        with mock.patch.object(shellstart, "collect", return_value=sec), missing("shims", "hooks"), \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            code, out, _ = run("doctor", "--out", os.path.join(self.tmp, "o"), "--label", "现在")
+        self.assertEqual(code, 0)
+        conclusion, steps = out.split("==== 结论\n", 1)[1].split("下一步：", 1)
+        self.assertIn("~/.zprofile:2", conclusion)
+        self.assertIn("没有找到 shell 配置文件", steps)
+        self.assertIn("~/.zprofile", steps)
+        self.assertNotIn("都来自系统自带的启动文件", steps)
+        self.assertNotIn("cp -p", steps)
+        # nothing but the system's files measured: the old sentence is true and stays
+        plain = section()
+        plain["rc_found"] = False
+        for m in plain["modes"]:
+            m["by_line"] = [r for r in m["by_line"] if r["file"].startswith("/etc/")]
+        with mock.patch.object(shellstart, "collect", return_value=plain), missing("shims", "hooks"), \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            _, out, _ = run("doctor", "--out", os.path.join(self.tmp, "p"), "--label", "现在")
+        self.assertIn("都来自系统自带的启动文件", out.split("下一步：", 1)[1])
+
     def test_interrupt_kills_measured_shells(self):
         with mock.patch.object(shellstart, "collect", side_effect=KeyboardInterrupt), \
                 mock.patch.object(shellstart, "kill_all") as kill_all:

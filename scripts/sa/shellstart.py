@@ -929,7 +929,7 @@ def advice(row, rc="~/.zshrc"):
 def render_text(section, max_lines=12):
     rc = section.get("rc", "?")
     if section.get("rc_found") is False:
-        head = f"没有找到 shell 配置文件（应在 {rc}），下面只有系统自带启动文件带出的程序。"
+        head = f"没有找到 shell 配置文件（应在 {rc}），下面是没有它时的启动：系统自带的启动文件，加上 ~/.zprofile 这类其它启动文件带出的程序。"
     else:
         head = f"配置文件：{rc}"
     out = ["开一个 shell 时连带启动了多少个程序（每启动一个，安全软件就要检查一次）。" + head,

@@ -344,6 +344,19 @@ def outside_text(section, limit=3):
             f"但 compare 只能比较 {rc}，验证不了这些文件里的改动，所以不给改法。")
 
 
+def other_user_files(section):
+    """The user's own start-up files other than the rc (~/.zprofile, ~/.zshenv, ...) in which a measured line started
+    processes, in the order they first appear. Files under /etc are the system's."""
+    rc = (section or {}).get("rc") or "~/.zshrc"
+    seen = []
+    for m in (section or {}).get("modes", []):
+        for r in m.get("by_line", []):
+            f = r.get("file")
+            if isinstance(f, str) and f != rc and not f.startswith(("/etc/", "/private/etc/")) and f not in seen:
+                seen.append(f)
+    return seen
+
+
 def todo_summary(snap):
     """report.todo_summary(snap), the one place the to-do list is counted; None when the report module is not there or
     broken (then nobody can say how many)."""
@@ -413,10 +426,11 @@ def has_todo(snap):
     return bool(summary["recipes"])
 
 
-def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True, outside=""):
+def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True, outside="", others=()):
     """rc: the .zshrc the measured shell really read (ZDOTDIR may put it elsewhere), as shell_start.rc shows it.
     todo: False when nothing carries a recipe -- then nobody is told to back up and edit a file.
-    outside: outside_text(): said as a last step, never as a reason to back up, edit or compare the rc."""
+    outside: outside_text(): said as a last step, never as a reason to back up, edit or compare the rc.
+    others: other_user_files(): with no rc, the files besides the system's that the numbers come from."""
     me = short(os.path.abspath(sys.argv[0])) if sys.argv and sys.argv[0].endswith(".py") else "spawn_audit.py"
     me = "/usr/bin/python3 " + me  # the way every document spells it; never a bare python3 (it may be a shim)
     today = datetime.datetime.now().strftime("%Y%m%d-%H%M")  # to the minute: two backups on one day do not collide
@@ -427,7 +441,9 @@ def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True, ou
         lines.append(f"  1. 报告没生成；数据在 {short(out_dir)} 下的 snapshot-*.json 里。")
     if not rc_found:
         lines += [
-            f"  2. 没有找到 shell 配置文件（{rc}），没有要改的行；上面的数字都来自系统自带的启动文件。",
+            f"  2. 没有找到 shell 配置文件（{rc}），没有要改的行；" + (
+                f"上面的数字来自系统自带的启动文件和 {'、'.join(others[:3])}{' 等' if len(others) > 3 else ''}"
+                f"（{rc} 以外的启动文件）。" if others else "上面的数字都来自系统自带的启动文件。"),
             f"  3. 以后加了配置再量：{me} doctor --out {short(out_dir)} --label 加配置后",
         ]
         return "\n".join(lines)
@@ -522,7 +538,8 @@ def cmd_doctor(args):
     print()
     ss = snap.get("shell_start") or {}
     print(next_steps(out_dir, report_path, ss.get("rc") or "~/.zshrc", ss.get("rc_found", True) is not False,
-                     todo=has_todo(snap) or bool(stuck_modes(ss)), outside=outside_text(ss)))
+                     todo=has_todo(snap) or bool(stuck_modes(ss)), outside=outside_text(ss),
+                     others=other_user_files(ss)))
     return EXIT_FAILED if stuck_modes(ss) or failed else EXIT_OK
 
 
