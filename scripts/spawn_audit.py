@@ -551,7 +551,7 @@ def build_parser():
     s.add_argument("--json", metavar="FILE", help="把结果另存为快照 JSON")
     s.set_defaults(func=cmd_shell)
 
-    s = sub.add_parser("compare", help="两份配置启动后的最终状态逐项对比（退出码 0 = 一致）")
+    s = sub.add_parser("compare", help="两份配置启动后的最终状态逐项对比（退出码 0 = 比较过的项一致）")
     s.add_argument("old_rc", metavar="OLD_RC", help="旧配置（比如改之前的备份）")
     s.add_argument("new_rc", metavar="NEW_RC", nargs="?", help="新配置，默认是现在的 ~/.zshrc")
     s.set_defaults(func=cmd_compare)

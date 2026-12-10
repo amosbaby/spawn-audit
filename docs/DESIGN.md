@@ -44,8 +44,11 @@ spawn-audit/
 ```
 
 测试只用标准库 `unittest`，每个测试文件开头把 `<仓库根>/scripts` 加进 `sys.path`，然后 `from sa import …`。
-整套测试的跑法（在仓库根目录）：`/usr/bin/python3 -m unittest discover -s tests -v`。会真的起 shell、数进程的测试
-放在名字带 `Live` 的测试类里；本机没有 `~/.zshrc` 时用 `skipTest` 明说。其余测试不依赖本机配置。
+整套测试的跑法（在仓库根目录）：`/usr/bin/python3 -m unittest discover -s tests -v`。只能在 macOS 上跑：
+测试里有真的起 shell、读 libproc 的部分，没有 libproc 或 `/bin/zsh` 行为不同的系统上这些测试不会跳过，会直接失败。
+名字带 `Live` 的测试类可能读本机的配置、垫片、钩子或进程表（`~/.zshrc`、`~/.zshenv`、本机的 pyenv 等），本机没有 `~/.zshrc` 时
+用 `skipTest` 明说；没带 `Live` 的测试类不读本机的配置。它们里有一部分会用合成的文件起真的进程（比如 `LoginPathTest`、
+`FastPathTest`、`SignalCleanupTest`），用的是临时的家目录，不碰本机配置。
 
 改代号或快照形状时，`catalog.py`、`schema.py`、`report.py` 和本文件一起改；`references/recipes.md` 里
 `hook-absolute-interpreter` 一节的代码块和 `tests/fixtures/hooks/recipes/` 逐字对应，改一处要同步另一处（有测试守着）。
@@ -245,11 +248,12 @@ spawn_audit.py lines   FILE 首行 [末行]                                # 遮
   被测 shell 的行为也不变。不用 xtrace：它的输出是展开后的命令文本，而且走 stderr。
 - 进程归到哪一行：它自己写过记录（子 shell）→ 它第一条记录所在的行；否则 → 父 shell 在它启动之前的最后一条记录所在的行
   （启动时间从 libproc 读）；父进程是普通程序 → 跟父进程走；都对不上 → `unattributed`。
-- 临时 `ZDOTDIR` 里有三个包装文件（`.zshenv`、`.zprofile`、`.zshrc`），每个都只做「恢复用户的 `ZDOTDIR` → `source` 用户的文件 →
+- 临时 `ZDOTDIR` 里有三个包装文件（`.zshenv`、`.zprofile`、`.zshrc`）。前两个各做一遍「恢复用户的 `ZDOTDIR` → `source` 用户的文件 →
   记下用户文件留下的 `ZDOTDIR` → 把 `ZDOTDIR` 换回包装目录」：用户的 `.zshenv` 看到的是没设 `ZDOTDIR` 的环境；用户的
   `.zprofile` 看到的是 `.zshenv` 设的那个（`~/.config/zsh` 这类布局里 `$ZDOTDIR/env.zsh` 才找得到），它自己设了 `ZDOTDIR` 的话，
-  下一个读的 `.zshrc` 也来自那里；`.zshrc` 的包装在 `source` rc 之前把 `ZDOTDIR` 还给用户，所以 rc 和之后读的 `.zlogin` 看到的跟
-  平常一样。`compare` 用的是同一个包装（`shellstart.Wrapper`），没有自己的一份。
+  下一个读的 `.zshrc` 也来自那里。`.zshrc` 的包装是最后一个：它在 `source` rc 之前把 `ZDOTDIR` 还给用户（不再换回），所以 rc 看到的
+  跟平常一样；之后 zsh 读的 `.zlogin`、`.zlogout` 没有包装，直接是用户那份（从还回去的 `ZDOTDIR` 找，没设就在家目录），里面的行照样被
+  DEBUG trap 记到行，但它们不是 rc 本体，行上即使认出了原因也不给改法（见上面的 `outside_rc`）。`compare` 用的是同一个包装（`shellstart.Wrapper`），没有自己的一份。
 - 看不到的如实说：`/etc/zshenv` 在 trap 装上之前执行，它起的进程算 `unattributed`；包装文件在每个启动文件之后各做一次
   检查，发现 trap 被删、被换或 `DEBUG_BEFORE_CMD` 被关，就写 `trace_broken`，之后的不再归因。
 - 装了 DEBUG trap 后 zsh 不再把子 shell 的最后一条命令直接 exec 掉，跟踪那一遍会多出一些替身 zsh；两遍对齐时先扣掉它们，
