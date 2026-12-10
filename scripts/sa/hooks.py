@@ -722,8 +722,7 @@ def collect(home_dir=None, cwd=None, path_list=None, roots=None):
         roots = info["roots"] if roots is None else roots
     plist = path_list
     user = _load_keys(os.path.join(h, ".claude", "settings.json"))
-    rcwd, rh = os.path.realpath(cwd), os.path.realpath(h)
-    project = not (rcwd == rh or rh.startswith(rcwd.rstrip("/") + "/"))  # cwd is ~ or above it: no project
+    project = shims.is_project(h, cwd)  # cwd is ~ or above it: no project
     proj = _load_keys(os.path.join(cwd, ".claude", "settings.json")) if project else {}
     local = _load_keys(os.path.join(cwd, ".claude", "settings.local.json")) if project else {}
     enabled = _enabled_merge(user.get("enabledPlugins"), proj.get("enabledPlugins"), local.get("enabledPlugins"))
@@ -736,9 +735,7 @@ def collect(home_dir=None, cwd=None, path_list=None, roots=None):
     env = shims.clean_env(":".join(plist))
     env["HOME"] = h
     trusted = shims.trusted_dirs(h, plist, roots)
-    untrusted = [os.path.join(h, ".claude", "plugins")] + [d for _, _, d in sources if d]
-    if project:
-        untrusted.append(cwd)
+    untrusted = shims.untrusted_roots(h, cwd) + [d for _, _, d in sources if d]
     rows, keys, cost = [], set(), {}
     for source, hooks, plugin_root in sources:
         for event, matcher, command in _iter_hooks(hooks):

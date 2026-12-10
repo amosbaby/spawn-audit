@@ -161,10 +161,12 @@ def spawn(cmd, env, tty, stderr=None, pass_fds=()):
     return p, th
 
 
-def kill_session(p):
-    """Kill everything left in the session of a shell we started (it is the session leader: sid == its pid). Only
-    processes of that session are touched; anything that left it with setsid() is not ours to kill."""
-    sid = p.pid
+def kill_session(sid):
+    """Kill everything left in the session of a shell we started with start_new_session=True (it is the session leader:
+    sid == its pid, and its process group id). A job-controlled rc moves its commands to other process groups of the
+    same session, so the group alone is not enough: every process of the session is looked up and killed. Only
+    processes of that session are touched, nothing is looked up by name; anything that left it with setsid() is not
+    ours to kill. The one implementation: statecmp and shims use it too."""
     try:
         os.killpg(sid, signal.SIGKILL)
     except OSError:
@@ -184,7 +186,7 @@ def kill_all():
     with _live_lock:
         live = list(_live)
     for p in live:
-        kill_session(p)
+        kill_session(p.pid)
         try:
             p.wait(timeout=2.0)
         except (subprocess.TimeoutExpired, OSError):
@@ -198,10 +200,10 @@ def finish(p, drain, timeout=10.0):
     try:
         p.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
-        kill_session(p)
+        kill_session(p.pid)
         p.wait()
     except BaseException:
-        kill_session(p)
+        kill_session(p.pid)
         raise
     finally:
         with _live_lock:
@@ -310,9 +312,9 @@ def _follow(p, max_secs, known):
     try:
         r = proctrack.follow(p.pid, max_secs, known, is_done=lambda: p.poll() is not None, settle=SETTLE_SECS)
     except BaseException:
-        kill_session(p)  # Ctrl-C: do not leave the measured shell running
+        kill_session(p.pid)  # Ctrl-C: do not leave the measured shell running
         raise
-    kill_session(p)      # a timed-out start, or background jobs it left behind
+    kill_session(p.pid)  # a timed-out start, or background jobs it left behind
     return r
 
 

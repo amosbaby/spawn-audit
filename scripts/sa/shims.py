@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 import time
 
-from . import proctrack
+from . import proctrack, shellstart
 
 CLEAN_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 LOGIN_TIMEOUT = 30.0
@@ -110,20 +110,27 @@ def _ask_login_shell(timeout):
     begin, end = f"<<sa-begin-{tag}>>", f"<<sa-end-{tag}>>"
     script = "print -r -- '%s'; print -r -- \"PATH=$PATH\"; %s print -r -- '%s'" % (
         begin, " ".join(f'print -r -- "{v}=${{{v}-}}";' for v in ROOT_VARS), end)
+    # A session of its own, so that the shell finds no terminal to take (run from one, it would set $TTY and run the
+    # lines that only a terminal start runs), and everything it starts can be killed together. In the home directory,
+    # not where the tool was run from: a start-up file that says $PWD/bin must not name a project.
+    env = clean_env()
     try:
-        proc = subprocess.Popen(["/bin/zsh", "-lic", script], env=clean_env(), stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(["/bin/zsh", "-lic", script], env=env, cwd=env["HOME"], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError as e:
         raise LoginPathError(f"没拿到登录 shell 的 PATH：启动 /bin/zsh 失败（{e.strerror}）") from None
     try:
         out = _read_until(proc, end, timeout)
+        if out is not None:
+            try:
+                proc.wait(timeout=5)  # it has answered; give it a moment to leave on its own
+            except subprocess.TimeoutExpired:
+                pass
     finally:
+        # Every path out, a timeout and Ctrl-C included: nothing the shell or its start-up files started stays running.
         proc.stdout.close()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()  # our own child, stuck after answering
-            proc.wait()
+        shellstart.kill_session(proc.pid)
+        proc.wait()
     if out is None or begin not in out:
         raise LoginPathError(f"没拿到登录 shell 的 PATH：`zsh -lic` 在 {timeout:g} 秒内没有给出完整结果"
                              "（启动文件可能在等输入或卡住了）。这一步不下结论。")
@@ -231,6 +238,22 @@ def _inside(path, root):
     return path == root or path.startswith(root + "/")
 
 
+def is_project(home_dir, cwd):
+    """Whether cwd is a project directory: not the home directory and not a directory above it (a tool started from
+    there has no project, and treating all of ~ as one would distrust everything the user installed)."""
+    rcwd, rh = os.path.realpath(cwd), os.path.realpath(home_dir)
+    return not (rcwd == rh or rh.startswith(rcwd.rstrip("/") + "/"))
+
+
+def untrusted_roots(home_dir, cwd):
+    """Directories nothing is run from, whatever PATH says: the plugin directory, and the current project (whoever
+    wrote the repository chose what is in it). The one list `shims` and `hooks` both use."""
+    roots = [os.path.join(home_dir, ".claude", "plugins")]
+    if is_project(home_dir, cwd):
+        roots.append(cwd)
+    return roots
+
+
 def is_trusted(path, trusted, untrusted_roots=()):
     """A file may be run for measurement only when it lies directly in a trusted directory (as written, or after
     resolving links) and neither the path as written nor its real path is inside an untrusted root (the project,
@@ -322,10 +345,12 @@ def _cost(path, m, home_dir):
     return out
 
 
-def collect(home_dir=None, path_list=None, roots=None):
+def collect(home_dir=None, path_list=None, roots=None, cwd=None):
     """The `shims` section of a snapshot: one row per interpreter shim found.
-    path_list / roots default to the login shell's (LoginPathError if it cannot be read)."""
+    path_list / roots default to the login shell's (LoginPathError if it cannot be read). cwd (default: where the tool
+    runs) is the project: programs inside it are not run, even when the login shell's PATH has them."""
     h = home_dir or home()
+    untrusted = untrusted_roots(h, cwd or os.getcwd())
     if path_list is None:
         info = login_info()
         path_list = info["path"]
@@ -348,7 +373,7 @@ def collect(home_dir=None, path_list=None, roots=None):
                 resolved = None
             elif active:
                 resolved = via
-            elif is_trusted(first, trusted):
+            elif is_trusted(first, trusted, untrusted):
                 resolved = measure_interpreter(first, env=env, cwd=cwd)
             else:
                 resolved = {"procs": 0, "ms": 0, "error": "没量：不在可信目录里"}

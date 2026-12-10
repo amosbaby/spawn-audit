@@ -49,9 +49,12 @@ def login_path(timeout=60.0):
     env.update(SHELL="/bin/zsh", PATH=CLEAN_PATH)
     tag = os.urandom(8).hex()
     begin, end = f"<<check-begin-{tag}>>", f"<<check-end-{tag}>>"
+    # A session of its own (run from a terminal, the shell would otherwise find it and run the lines that only a
+    # terminal start runs) and the home directory (not where this was run from). The same as the tool's shims step.
     try:
-        proc = subprocess.Popen(["/bin/zsh", "-lic", f"print -r -- '{begin}'\"$PATH\"'{end}'"], env=env,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(["/bin/zsh", "-lic", f"print -r -- '{begin}'\"$PATH\"'{end}'"], env=env, cwd=HOME,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
     except OSError:
         return os.environ.get("PATH", CLEAN_PATH)
     buf, deadline = b"", time.monotonic() + timeout

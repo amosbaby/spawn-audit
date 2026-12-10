@@ -207,9 +207,11 @@ spawn_audit.py lines   FILE 首行 [末行]                                # 遮
   （比如它不在可信目录里），其余照常。
 - 登录 shell 的 PATH 和版本管理器的根目录（`PYENV_ROOT` 等）由 `shims.login_info()` 取：干净环境起一次登录 shell，
   用随机的起止标记把要的值包起来，读到结束标记就停。超时或缺标记时抛 `LoginPathError`，不退回某个默认 PATH 继续算
-  （那样会给出看似正常的错误结论）。`hooks.py` 复用它。
+  （那样会给出看似正常的错误结论）。这个 shell 起在新会话里、工作目录是家目录（不是工具运行的目录，否则 `$PWD/bin` 这类
+  写法会把当前仓库放进 PATH），超时、被中断或正常结束后都用 `shellstart.kill_session` 杀掉会话里剩下的进程。`hooks.py` 复用它。
 - 可信目录（`shims.trusted_dirs` / `is_trusted`）：登录 shell PATH 上的绝对路径条目、各版本管理器的垫片目录和版本目录、
-  快速入口目录；当前项目目录、`~/.claude/plugins` 和每个插件的根目录永远不算，指向那里的链接也不算。
+  快速入口目录；当前项目目录、`~/.claude/plugins` 和每个插件的根目录永远不算，指向那里的链接也不算
+  （`shims.untrusted_roots`：`shims` 和 `hooks` 用同一份；工具在家目录或家目录的上层运行时没有「当前项目」）。
   工具只运行可信目录里的程序。
 - `hooks[]`：解释器是从钩子命令和它调用的脚本里静态读出来的（最多跟 4 层）；有读不懂的部分时 `interpreter` 填 `null`，
   不猜。`est_procs` = 解释器按登录 shell 的 PATH 解析到的那个东西调一次的进程数；没量时是 `null`，并在 `note` 里写原因

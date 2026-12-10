@@ -21,13 +21,13 @@ compare() exit codes: 0 everything matches; 1 only the no-terminal start differs
 import fcntl
 import os
 import re
-import signal
 import subprocess
 import threading
 import time
 
-from . import catalog, proctrack
-from .shellstart import HOME, MODES, TRACE_FD_MIN, ZSH, Wrapper, clean_env, finish, home_short, home_text, spawn
+from . import catalog
+from .shellstart import (HOME, MODES, TRACE_FD_MIN, ZSH, Wrapper, clean_env, finish, home_short, home_text, kill_session,
+                         spawn)
 
 START_SECS = 90.0
 END = "@@END"
@@ -231,22 +231,6 @@ def _normalise_path(text):
     return re.sub(r"fnm_multishells/\d+_\d+", "fnm_multishells/*", text)
 
 
-def _kill_session(sid):
-    """SIGKILL what is left of a shell we started: spawn() puts it in a new session, so its pid is the session id and
-    the process group id. A job-controlled rc moves its commands to other process groups of the same session, so the
-    group alone is not enough. Only processes in that session are touched; nothing is looked up by name."""
-    try:
-        os.killpg(sid, signal.SIGKILL)
-    except OSError:
-        pass
-    for pid in proctrack.pids():
-        try:
-            if pid != os.getpid() and os.getsid(pid) == sid:
-                os.kill(pid, signal.SIGKILL)
-        except OSError:
-            pass
-
-
 def state(rc, tty):
     """Start zsh with rc read as ~/.zshrc and run the probe.
     -> ({section: [lines]}, None), or (None, why): why is "timeout" (still running after START_SECS) or "exited" (the
@@ -288,12 +272,12 @@ def state(rc, tty):
                     p.wait(timeout=START_SECS)
                 except subprocess.TimeoutExpired:
                     timed_out = True
-                    _kill_session(p.pid)
+                    kill_session(p.pid)
                 finish(p, drain, timeout=0.1)
                 # A background program started by the rc may still hold the pipe open; the end marker is enough.
                 done.wait(timeout=5.0)
             except BaseException:  # Ctrl-C included: leave nothing of the measured shell running
-                _kill_session(p.pid)
+                kill_session(p.pid)
                 raise
     finally:
         if w is not None:

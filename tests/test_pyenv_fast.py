@@ -1,6 +1,7 @@
 """assets/pyenv-fast: install.sh into a fake HOME with a fake pyenv tree, then the installed fast path itself.
 Nothing here touches the real ~/.local/pyenv-fast or ~/.pyenv; the Live test installs into a temporary directory
 and only reads ~/.pyenv."""
+import importlib.util
 import os
 import pwd
 import shutil
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -245,6 +247,46 @@ class RootAndLinksTest(FakePyenv):
         self.assertNotIn("Traceback", r.stderr)
         self.assertIn("links whose shim is gone: python3.9", r.stdout)
         self.assertNotEqual(r.returncode, 0)
+
+
+class CheckLoginShellTest(unittest.TestCase):
+    """check.py runs on its own (it is copied next to the fast path), so it carries its own login_path(); it must start
+    the login shell the way the tool's shims step does: in the home directory, in a session of its own."""
+
+    def setUp(self):
+        self.home = os.path.realpath(tempfile.mkdtemp(prefix="sa-pyfast-login-"))
+        self.addCleanup(shutil.rmtree, self.home, True)
+        with open(os.path.join(self.home, ".zshrc"), "w") as fh:
+            fh.write('export PATH="$PWD:$PATH"\n')
+        user = pwd.getpwuid(os.getuid()).pw_name
+        with mock.patch.dict(os.environ, {"HOME": self.home, "USER": user, "LOGNAME": user}):
+            spec = importlib.util.spec_from_file_location("sa_check_under_test", os.path.join(ASSETS, "check.py"))
+            self.check = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(self.check)
+
+    def test_login_shell_starts_in_the_home_directory(self):
+        elsewhere = os.path.join(self.home, "elsewhere")
+        os.makedirs(elsewhere)
+        old = os.getcwd()
+        os.chdir(elsewhere)
+        try:
+            with mock.patch.dict(os.environ, {"HOME": self.home}):
+                first = self.check.login_path().split(":")[0]
+        finally:
+            os.chdir(old)
+        self.assertEqual(first, self.home)
+
+    def test_login_shell_gets_a_session_of_its_own(self):
+        seen = {}
+        real_popen = subprocess.Popen
+
+        def spy(*a, **kw):
+            seen.update(kw)
+            return real_popen(*a, **kw)
+        with mock.patch.dict(os.environ, {"HOME": self.home}), mock.patch.object(self.check.subprocess, "Popen", spy):
+            self.check.login_path()
+        self.assertIs(seen.get("start_new_session"), True)
+        self.assertEqual(seen.get("cwd"), self.home)
 
 
 class LivePyenvFastTest(unittest.TestCase):

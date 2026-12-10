@@ -1,5 +1,6 @@
 import json
 import os
+import pty
 import pwd
 import re
 import shutil
@@ -144,6 +145,34 @@ class ShimsTest(FakeHome):
         os.symlink(os.path.join(proj, "bin", "python3"), os.path.join(self.fast, "python9"))
         self.assertFalse(shims.is_trusted(os.path.join(self.fast, "python9"), trusted, [proj]))
 
+    def test_a_program_of_the_current_project_is_never_run(self):
+        proj = os.path.join(self.tmp, "proj")
+        marker = os.path.join(proj, "RAN")
+        write(os.path.join(proj, "bin", "python3"), '#!/bin/sh\necho ran >> "%s"\n' % marker)
+        path_list = [os.path.join(proj, "bin"), self.pyshims]  # e.g. `export PATH="$PWD/bin:$PATH"` in a start-up file
+        with mock.patch.object(shims, "real_interpreter", return_value=None):
+            rows = shims.collect(home_dir=self.home, path_list=path_list, cwd=proj)
+            self.assertFalse(os.path.exists(marker))
+            py3 = rows[0]
+            self.assertEqual(py3["resolved"]["error"], "没量：不在可信目录里")
+            old = os.getcwd()
+            os.chdir(proj)  # the default is the directory the tool is run from
+            try:
+                shims.collect(home_dir=self.home, path_list=path_list)
+            finally:
+                os.chdir(old)
+        self.assertFalse(os.path.exists(marker))
+
+    def test_untrusted_roots_are_shared_with_hooks(self):
+        proj = os.path.join(self.tmp, "proj")
+        os.makedirs(proj)
+        plugins = os.path.join(self.home, ".claude", "plugins")
+        self.assertEqual(shims.untrusted_roots(self.home, proj), [plugins, proj])
+        self.assertEqual(shims.untrusted_roots(self.home, self.home), [plugins])  # in ~: no project
+        self.assertEqual(shims.untrusted_roots(self.home, self.tmp), [plugins])  # above ~: no project
+        from sa import hooks
+        self.assertIs(hooks.shims, shims)  # one implementation: hooks calls shims.untrusted_roots
+
     def test_which_ignores_relative_entries(self):
         old = os.getcwd()
         proj = os.path.join(self.tmp, "proj")
@@ -161,6 +190,16 @@ class ShimsTest(FakeHome):
         self.assertIsNone(shims.family("weird"))
         self.assertEqual(shims.tilde("/h/u/x", "/h/u"), "~/x")
         self.assertEqual(shims.tilde("/h/ux", "/h/u"), "/h/ux")
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 class LoginPathTest(unittest.TestCase):
@@ -198,6 +237,89 @@ class LoginPathTest(unittest.TestCase):
         with self.assertRaises(shims.LoginPathError) as cm:
             self.ask("/bin/sleep 5\n", timeout=1.0)
         self.assertIn("没拿到登录 shell 的 PATH", str(cm.exception))
+
+    def test_stuck_start_up_file_is_given_up_on_at_once(self):
+        t0 = time.monotonic()
+        with self.assertRaises(shims.LoginPathError):
+            self.ask("/bin/sleep 5\n", timeout=1.0)
+        self.assertLess(time.monotonic() - t0, 3)  # not the timeout plus a wait for the shell to leave by itself
+
+    def test_timeout_kills_the_shell_and_everything_it_started(self):
+        pids = os.path.join(self.tmp, "pids")
+        with self.assertRaises(shims.LoginPathError):
+            self.ask("/bin/sleep 30 &\nprint -r -- $! $$ >> '%s'\n/bin/sleep 30\n" % pids, timeout=1.5)
+        with open(pids) as fh:
+            recorded = [int(x) for x in fh.read().split()]
+        self.assertEqual(len(recorded), 2)
+        deadline = time.monotonic() + 3.0
+        while any(pid_alive(p) for p in recorded) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual([p for p in recorded if pid_alive(p)], [])
+
+    def test_a_leftover_background_job_is_cleaned_up_after_a_normal_answer(self):
+        pids = os.path.join(self.tmp, "pids")
+        info = self.ask("(/bin/sleep 30; echo late) &\nprint -r -- $! >> '%s'\nexport PATH=/a/bin\n" % pids)
+        self.assertEqual(info["path"], ["/a/bin"])
+        with open(pids) as fh:
+            recorded = [int(x) for x in fh.read().split()]
+        deadline = time.monotonic() + 3.0
+        while any(pid_alive(p) for p in recorded) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual([p for p in recorded if pid_alive(p)], [])
+
+    def test_ctrl_c_kills_the_shell_and_everything_it_started(self):
+        pids = os.path.join(self.tmp, "pids")
+
+        def interrupted(proc, end_mark, timeout):
+            deadline = time.monotonic() + 5
+            while not (os.path.exists(pids) and len(open(pids).read().split()) >= 2) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(shims, "_read_until", side_effect=interrupted):
+            with self.assertRaises(KeyboardInterrupt):
+                self.ask("/bin/sleep 30 &\nprint -r -- $! $$ >> '%s'\n/bin/sleep 30\n" % pids, timeout=20)
+        with open(pids) as fh:
+            recorded = [int(x) for x in fh.read().split()]
+        deadline = time.monotonic() + 3.0
+        while any(pid_alive(p) for p in recorded) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual([p for p in recorded if pid_alive(p)], [])
+
+    def test_the_login_shell_starts_in_the_home_directory(self):
+        elsewhere = os.path.join(self.tmp, "elsewhere")
+        os.makedirs(elsewhere)
+        old = os.getcwd()
+        os.chdir(elsewhere)  # where the tool happens to be run from, e.g. a repository
+        try:
+            info = self.ask('export PATH="$PWD/bin:$PATH"\n')
+        finally:
+            os.chdir(old)
+        self.assertEqual(info["path"][0], os.path.join(self.tmp, "bin"))
+
+    def test_the_login_shell_has_no_controlling_terminal(self):
+        # run from a terminal, a login shell that was not given a session of its own finds it through /dev/tty, sets
+        # $TTY, and takes the branches that only a terminal start takes
+        write(os.path.join(self.tmp, ".zshrc"), '[[ -n $TTY ]] && export PATH="/tty-only-dir:$PATH"\n', 0o644)
+        code = ("import sys, tempfile; sys.path.insert(0, sys.argv[1]); from sa import shims; "
+                "print('FIRST=' + shims.login_info()['path'][0])")
+        env = dict(os.environ, HOME=self.tmp)
+        pid, fd = pty.fork()
+        if pid == 0:  # the child has a controlling terminal, as a process started from a terminal window has
+            os.execve(sys.executable, [sys.executable, "-c", code, os.path.join(ROOT, "scripts")], env)
+        out = b""
+        while True:
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            out += chunk
+        os.waitpid(pid, 0)
+        first = re.search(rb"FIRST=(\S+)", out)
+        self.assertTrue(first, out)
+        self.assertNotEqual(first.group(1), b"/tty-only-dir")
 
     def test_missing_zsh_raises(self):
         with mock.patch.object(shims.subprocess, "Popen", side_effect=OSError(2, "No such file")):
