@@ -14,7 +14,6 @@ CAUSES = {
     "per-shell-init": "每个 shell 都得各跑一次",
     "system-file": "系统自带的启动文件（/etc 下）",
     "self-fork": "shell 自己分出的子 shell，没有启动新程序",
-    "shim": "命令先经过版本管理器的垫片脚本",
 }
 
 # cause -> recipe that removes it (None: leave it alone; the report says why)
@@ -28,7 +27,6 @@ CAUSE_RECIPE = {
     "per-shell-init": None,
     "system-file": None,
     "self-fork": None,
-    "shim": "pyenv-fast",  # hooks.py picks hook-absolute-interpreter instead for hooks in the user's own ~/.claude/settings.json
 }
 
 # why a row without a recipe is left alone (prompt-only: only when it is already limited to terminals)

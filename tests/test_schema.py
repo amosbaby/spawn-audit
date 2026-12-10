@@ -6,12 +6,13 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from sa import catalog, schema
+from sa import catalog, report, schema, shellstart
 
 
 def design_example():
     """The example snapshot in docs/DESIGN.md: the first fenced json block."""
-    text = open(os.path.join(ROOT, "docs", "DESIGN.md"), encoding="utf-8").read()
+    with open(os.path.join(ROOT, "docs", "DESIGN.md"), encoding="utf-8") as fh:
+        text = fh.read()
     start = text.index("```json\n") + len("```json\n")
     return json.loads(text[start:text.index("\n```", start)])
 
@@ -50,6 +51,16 @@ class SchemaTest(unittest.TestCase):
 
 
 class CatalogTest(unittest.TestCase):
+    def test_the_ways_of_starting_a_shell_are_listed_in_one_order(self):
+        self.assertEqual(tuple(catalog.MODES), ("notty", "tty"))
+        self.assertEqual(shellstart.MODES, tuple(catalog.MODES))
+        self.assertEqual(report.MODE_ORDER, tuple(catalog.MODES))
+
+    def test_a_cause_nothing_produces_is_not_accepted(self):
+        snap = design_example()
+        snap["shell_start"]["modes"][0]["by_line"][0]["cause"] = "shim"  # shims and hooks rows carry a recipe, not a cause
+        self.assertTrue(any("未登记的代号 shim" in e for e in schema.validate(snap)), schema.validate(snap))
+
     def test_codes_agree(self):
         self.assertEqual(set(catalog.CAUSE_RECIPE), set(catalog.CAUSES))
         for recipe in catalog.CAUSE_RECIPE.values():

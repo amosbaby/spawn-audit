@@ -196,8 +196,9 @@ spawn_audit.py lines   FILE 首行 [末行]                                # 遮
 | `per-shell-init` | 每个 shell 必须各跑一次（如 `fnm env`） | `null` |
 | `system-file` | `/etc` 下的系统文件 | `null`（不动） |
 | `self-fork` | shell 自己 fork，不执行新程序 | `null` |
-| `shim` | 命令经版本管理器的垫片 | `pyenv-fast`；钩子来源是用户自己的 `~/.claude/settings.json` 时是 `hook-absolute-interpreter`（插件和仓库里共享的 `.claude/settings.json` 里的钩子是别人维护的文件，不给这一项） |
 
+- 垫片和钩子的行（`shims[]`、`hooks[]`）没有 `cause`，`recipe` 由它们自己直接写：经垫片的命令是 `pyenv-fast`；钩子来源是用户自己的
+  `~/.claude/settings.json` 时是 `hook-absolute-interpreter`（插件和仓库里共享的 `.claude/settings.json` 里的钩子是别人维护的文件，不给这一项，只给 `pyenv-fast`）。
 - `prompt-only` 的 `recipe`：这一行在 `notty` 里也带出进程时，两种方式下都填 `tty-gate`；只在 `tty` 里带出进程
   （说明已经只在终端里加载了）时填 `null`，不算待办。
 - 只有「这一行在 `shell_start.rc` 那个文件本身里」才填 `recipe`。`compare` 只能把 rc 换成另一份来比较，`.zshenv`、

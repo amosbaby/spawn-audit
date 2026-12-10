@@ -21,7 +21,7 @@ from . import catalog, schema
 from .schema import reads_rc
 
 DEFAULT_TITLE = "进程开销体检报告"
-MODE_ORDER = ("notty", "tty")
+MODE_ORDER = tuple(catalog.MODES)
 MAX_ERRORS_SHOWN = 20
 
 # Shown when a kept line's cause has no catalog.KEEP_REASON.
