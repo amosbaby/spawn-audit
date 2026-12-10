@@ -261,12 +261,14 @@ class StateCompareFakeRcTest(unittest.TestCase):
     def test_timeout_kills_the_whole_session(self):
         rc = self.rc("hang.zsh", HANG_RC.format(pids=os.path.join(self.dir, "pids")))
         with mock.patch.object(statecmp, "START_SECS", 1.5):
-            result = statecmp.compare(rc, rc)
+            result = statecmp.compare(rc, self.rc("new.zsh", NEW_RC))  # only the old side hangs: it is what gets killed
         self.assertEqual(result["exit_code"], 4)
         for m in result["modes"]:
             self.assertIn("秒内没有结束", m["error"])
+            self.assertIn("旧", m["error"])
+            self.assertNotIn("新", m["error"])
         pids = self.recorded_pids()
-        self.assertEqual(len(pids), 8)  # 2 modes x 2 starts x (job, shell)
+        self.assertEqual(len(pids), 4)  # 2 modes x (job, shell)
         self.assert_all_gone(pids)
 
     def test_ctrl_c_kills_the_whole_session_and_removes_the_temp_dir(self):
@@ -353,61 +355,47 @@ class StateCompareKindsTest(unittest.TestCase):
             fh.write(text)
         return path
 
-    def assert_found(self, old_text, new_text, key, expect, field="changed"):
-        """compare two rc files; both modes must report `expect` in `field` of section `key`, and exit non-zero."""
-        result = statecmp.compare(self.rc("old.zsh", old_text), self.rc("new.zsh", new_text))
+    SECRET = "zqSynthPlainSecret96"
+    # one old and one new file that differ in every kind of state the probe looks at: one compare (four shell starts)
+    # instead of one per kind, and each section has to name its own difference
+    OLD = ("umask 022\nHISTSIZE=1000\nSA_PLAIN=" + SECRET + "\nSA_LIST=(a 'b c')\ntypeset -A SA_MAP=(k v)\n"
+           "zstyle ':completion:*' menu no\ntrap 'echo bye' EXIT\nexport TERM=xterm-256color\n")
+    NEW = ("umask 077\ncd /\nulimit -n 64\nHISTSIZE=1\nSA_PLAIN=other\nSA_NEW=1\nSA_LIST=(a b c)\n"
+           "typeset -A SA_MAP=(k w)\nzstyle ':completion:*' menu select\ntrap 'echo other' EXIT\n"
+           "trap 'echo " + SECRET + "' HUP\nexport TERM=dumb\n")
+
+    def test_every_kind_of_state_is_compared_in_both_ways_of_starting(self):
+        result = statecmp.compare(self.rc("old.zsh", self.OLD), self.rc("new.zsh", self.NEW))
         self.assertEqual(result["exit_code"], 2, statecmp.render_text(result))
+        zstyle_name = "zstyle menu #" + hashlib.sha256(b"':completion:*'").hexdigest()[:6]
+        expected = [  # (section, field, a name that must be listed there)
+            ("process", "changed", "umask"), ("process", "changed", "cwd"),
+            ("limits", "changed", "ulimit -n"),
+            ("zstyle", "changed", zstyle_name),
+            ("traps", "changed", "trap EXIT"), ("traps", "added", "trap HUP"),
+            ("params", "changed", "HISTSIZE"), ("params", "changed", "SA_PLAIN"), ("params", "changed", "SA_LIST"),
+            ("params", "changed", "SA_MAP"), ("params", "added", "SA_NEW"),
+            ("values", "changed", "TERM"),
+        ]
         for m in result["modes"]:
             self.assertIsNone(m["error"], m)
-            row = by_key(m["sections"])[key]
-            self.assertFalse(row["same"], (m["mode"], key))
-            self.assertIn(expect, row[field], (m["mode"], key))
-        return result
-
-    def test_umask(self):
-        self.assert_found("umask 022\n", "umask 077\n", "process", "umask")
-
-    def test_working_directory(self):
-        self.assert_found("\n", "cd /\n", "process", "cwd")
-
-    def test_resource_limits(self):
-        self.assert_found("\n", "ulimit -n 64\n", "limits", "ulimit -n")
-
-    def test_zstyle(self):
-        result = self.assert_found("zstyle ':completion:*' menu no\n", "zstyle ':completion:*' menu select\n",
-                                   "zstyle", "zstyle menu #" + hashlib.sha256(b"':completion:*'").hexdigest()[:6])
-        self.assertNotIn(":completion", json.dumps(result, ensure_ascii=False) + statecmp.render_text(result))
-
-    def test_exit_trap(self):
-        self.assert_found("\n", "trap 'echo bye' EXIT\n", "traps", "trap EXIT", field="added")
-        self.assert_found("trap 'echo bye' EXIT\n", "trap 'echo other' EXIT\n", "traps", "trap EXIT")
-        self.assert_found("\n", "trap 'echo hup' HUP\n", "traps", "trap HUP", field="added")
-
-    def test_unexported_parameters(self):
-        self.assert_found("HISTSIZE=1000\n", "HISTSIZE=1\n", "params", "HISTSIZE")
-        self.assert_found("\n", "SA_PLAIN=1\n", "params", "SA_PLAIN", field="added")
-        self.assert_found("SA_LIST=(a 'b c')\n", "SA_LIST=(a b c)\n", "params", "SA_LIST")
-        self.assert_found("typeset -A SA_MAP=(k v)\n", "typeset -A SA_MAP=(k w)\n", "params", "SA_MAP")
-
-    def test_term_is_compared(self):
-        self.assert_found("export TERM=xterm-256color\n", "export TERM=dumb\n", "values", "TERM")
-
-    def test_no_value_reaches_the_output(self):
-        secret = "zqSynthPlainSecret96"
-        result = self.assert_found("SA_PLAIN=" + secret + "\n", "SA_PLAIN=other\ntrap 'echo " + secret + "' EXIT\n",
-                                   "params", "SA_PLAIN")
-        self.assertNotIn(secret, json.dumps(result, ensure_ascii=False) + statecmp.render_text(result))
+            rows = by_key(m["sections"])
+            for key, field, name in expected:
+                with self.subTest(mode=m["mode"], section=key, name=name):
+                    self.assertFalse(rows[key]["same"])
+                    self.assertIn(name, rows[key][field])
+        text = json.dumps(result, ensure_ascii=False) + statecmp.render_text(result)
+        self.assertNotIn(self.SECRET, text)  # no value reaches the output, whatever kind of state it was in
+        self.assertNotIn(":completion", text)
 
     def test_a_start_up_file_that_takes_fd_3_to_9_gets_no_probe_output(self):
-        # start-up files keep log files on these fds; the probe's pipe must not be one of them
+        # start-up files keep log files on these fds; the probe's pipe must not be any of them
         log = os.path.join(self.home, "debug.log")
-        for fd in range(3, 10):
-            with self.subTest(fd=fd):
-                rc = self.rc("fd%d.zsh" % fd, "exec %d>>$HOME/debug.log\nexport EDITOR=vi\n" % fd)
-                result = statecmp.compare(rc, rc)
-                self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
-                with open(log) as fh:
-                    self.assertEqual(fh.read(), "")
+        rc = self.rc("fds.zsh", "".join("exec %d>>$HOME/debug.log\n" % fd for fd in range(3, 10)) + "export EDITOR=vi\n")
+        result = statecmp.compare(rc, rc)
+        self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
+        with open(log) as fh:
+            self.assertEqual(fh.read(), "")
 
     def test_nothing_came_back_does_not_blame_a_hang_or_one_cause(self):
         result = statecmp.compare(self.rc("exit.zsh", "exit 0\n"), self.rc("new.zsh", "\n"))

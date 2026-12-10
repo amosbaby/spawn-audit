@@ -573,8 +573,9 @@ class LinesCommandTest(unittest.TestCase):
     """`lines` shows a config file a few lines at a time with values hidden."""
 
     def run_cli(self, *argv):
-        return subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "spawn_audit.py"), *argv],
-                              capture_output=True, text=True, timeout=60)
+        """The command line, in this process (a Python start per case is what made these tests slow)."""
+        code, out, errs = run(*argv)
+        return subprocess.CompletedProcess(argv, code, out, errs)
 
     def test_masks_values_and_numbers_lines(self):
         with tempfile.TemporaryDirectory() as d:

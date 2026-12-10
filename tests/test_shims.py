@@ -232,15 +232,11 @@ class LoginPathTest(unittest.TestCase):
         self.assertEqual(info["path"], ["/a/bin"])
         self.assertLess(time.monotonic() - t0, 6)
 
-    def test_stuck_start_up_file_raises_instead_of_guessing(self):
+    def test_stuck_start_up_file_raises_instead_of_guessing_and_is_given_up_on_at_once(self):
+        t0 = time.monotonic()
         with self.assertRaises(shims.LoginPathError) as cm:
             self.ask("/bin/sleep 5\n", timeout=1.0)
         self.assertIn("没拿到登录 shell 的 PATH", str(cm.exception))
-
-    def test_stuck_start_up_file_is_given_up_on_at_once(self):
-        t0 = time.monotonic()
-        with self.assertRaises(shims.LoginPathError):
-            self.ask("/bin/sleep 5\n", timeout=1.0)
         self.assertLess(time.monotonic() - t0, 3)  # not the timeout plus a wait for the shell to leave by itself
 
     def test_timeout_kills_the_shell_and_everything_it_started(self):
