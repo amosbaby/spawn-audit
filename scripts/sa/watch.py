@@ -10,6 +10,7 @@ import time
 from collections import Counter, defaultdict
 
 from . import proctrack
+from .schema import reads_rc  # the one rule for "this shell reads ~/.zshrc"; the report uses it too
 
 SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh"}
 SHORT_FLAG_RE = re.compile(r"^[-+][A-Za-z0-9]{1,12}$")
@@ -74,23 +75,6 @@ def shell_flags(args):
         if "o" in letters or "O" in letters:
             next(it, None)  # -o / -O take a name as their own argument
     return " ".join(seen)
-
-
-def reads_rc(flags):
-    """Whether the options make a program-started shell interactive (-i), so that it reads ~/.zshrc every time.
-
-    zsh is also interactive, without -i, when its standard input is a terminal (man zshoptions, INTERACTIVE): a
-    terminal window's -zsh or a zsh typed by hand. Those are shells the user opened, not ones a program keeps
-    starting, so they are not flagged here. A login shell that is not interactive (-l alone, as Claude Code's
-    Bash tool starts it) reads ~/.zprofile and ~/.zlogin but not ~/.zshrc.
-    """
-    for f in flags.split():
-        if f.startswith("--"):
-            if f == "--interactive":
-                return True
-        elif "i" in f[1:]:
-            return True
-    return False
 
 
 def _shell_options(pt, pid, name):

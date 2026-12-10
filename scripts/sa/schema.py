@@ -8,6 +8,20 @@ from . import catalog
 SCHEMA = 1
 
 
+def reads_rc(flags):
+    """Whether the options make a program-started shell interactive (-i), so that it reads ~/.zshrc every time.
+
+    zsh is also interactive, without -i, when its standard input is a terminal (man zshoptions, INTERACTIVE): a
+    terminal window's -zsh or a zsh typed by hand. Those are shells the user opened, not ones a program keeps
+    starting, so they are not flagged here. A login shell that is not interactive (-l alone, as Claude Code's
+    Bash tool starts it) reads ~/.zprofile and ~/.zlogin but not ~/.zshrc.
+    """
+    for f in flags.split():
+        if f == "--interactive" or (f.startswith("-") and not f.startswith("--") and "i" in f[1:]):
+            return True  # a "+i" cluster switches the option off, so it is not looked at
+    return False
+
+
 def _need(errs, where, obj, key, types, optional=False):
     if not isinstance(obj, dict):
         errs.append(f"{where}: 应是对象")

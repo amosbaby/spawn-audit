@@ -18,6 +18,7 @@ import html
 import re
 
 from . import catalog, schema
+from .schema import reads_rc
 
 DEFAULT_TITLE = "进程开销体检报告"
 MODE_ORDER = ("notty", "tty")
@@ -984,13 +985,6 @@ def _hooks(now, num):
 MAX_CALLOUTS = 3
 
 
-def _is_interactive(flags):
-    """Only an interactive shell (-i / --interactive) reads ~/.zshrc, which is what shell_start measures;
-    a login-only shell (-l) reads ~/.zprofile and ~/.zlogin instead. `flags` is space-joined (DESIGN.md)."""
-    return any(f == "--interactive" or (not f.startswith("--") and "i" in f[1:])
-               for f in flags.split() if f.startswith("-"))
-
-
 def _watch(now, num):
     w = now["watch"]
     if w is None:
@@ -1009,7 +1003,7 @@ def _watch(now, num):
     # one callout per source: all of its interactive shells together
     hot = []
     for p in w["parents"]:
-        shells = [sh for sh in p["shells"] if _is_interactive(sh["flags"])]
+        shells = [sh for sh in p["shells"] if reads_rc(sh["flags"])]
         times = sum(sh["times"] for sh in shells)
         total = sum(sh["times"] * sh["procs_each"] for sh in shells)
         if times > 1 and total > 0:

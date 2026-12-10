@@ -176,6 +176,8 @@ class WatchTest(unittest.TestCase):
         self.assertFalse(watch.reads_rc("--login"))
         self.assertFalse(watch.reads_rc("-c"))
         self.assertFalse(watch.reads_rc(""))
+        self.assertFalse(watch.reads_rc("+i -c"))  # +i switches the option off
+        self.assertIs(watch.reads_rc, schema.reads_rc)  # the report decides "interactive" with the same function
 
     def test_render_text(self):
         base, new = observed()

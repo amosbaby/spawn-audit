@@ -405,6 +405,9 @@ class HooksTest(unittest.TestCase):
 
 
 class WatchTest(unittest.TestCase):
+    def test_interactive_shells_are_decided_by_the_one_shared_rule(self):
+        self.assertIs(report.reads_rc, schema.reads_rc)
+
     def test_one_callout_per_source_and_at_most_three(self):
         page = report.render([load("watch-multi")])
         text = visible_text(page)
