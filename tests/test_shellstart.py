@@ -267,6 +267,18 @@ class ClassifyTest(unittest.TestCase):
                      "eval `pyenv init -`"):
             self.check("pyenv-init", rc, text, bash=12, readlink=2)
 
+    def test_every_cat_on_the_line_has_to_be_the_plain_form(self):
+        """read-builtin is a rewrite of the line: if one $(cat ...) on it is not the plain one-argument form the rewrite
+        of the others is not what the line needs. $~ and $= make the argument a pattern or several words."""
+        rc = "/h/.zshrc"
+        for text in ('A=$(cat ~/a)$(cat ~/b c)', 'A=$(cat ~/a) B=$(cat -n ~/b)', "A=$(cat ~/a); B=`cat ~/b ~/c`",
+                     'A=$(cat ~/a) B=$(cat)', 'A=$(cat $~PAT)', 'A=$(cat $=FILES)', 'A=$(cat ~/a$~PAT)',
+                     'A=$(cat ~/a) B=$(cat $=FILES)'):
+            self.assertIsNone(shellstart.classify(rc, text, Counter(cat=2)), text)
+            self.assertNotIn("cat-file", [c for c, _ in shellstart.candidates(text)], text)
+        for text in ('A=$(cat ~/a); B=$(cat ~/b)', 'A=$(cat ~/a)$(cat "$HOME/b c")', 'A=$(cat $FILES)'):
+            self.check("cat-file", rc, text, cat=2)
+
     def test_output_that_must_not_be_cached(self):
         rc = "/h/.zshrc"
         # credentials: never suggest writing their output to a file

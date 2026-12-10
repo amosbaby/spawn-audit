@@ -597,9 +597,17 @@ NVM_SOURCE = re.compile(r"(?:^|[\s;&|(])\\?(?:source|\.)\s+.*nvm\.sh")
 PYENV_INIT = re.compile(r"\bpyenv\s+init\b")
 PYENV_INIT_DASH = re.compile(r"\bpyenv\s+init\s+-(?=[\s\"'`);|&]|$)")  # `pyenv init -`: the form pyenv-init-static replaces
 # $(cat FILE): exactly one argument that is not an option and holds no glob or brace list (inside quotes everything is
-# literal, as it is for $(<FILE)); nothing piped or redirected after it. `$(<a b)` would run b as a command.
-_CAT_ARG = (r"""(?!-)(?:"[^"`$]*(?:\$\{?\w+\}?[^"`$]*)*"|'[^']*'|(?:\$\{\w+\}|[^\s"'*?\[\]{}|;&()<>`\\])+)""")
+# literal, as it is for $(<FILE)); nothing piped or redirected after it. `$(<a b)` would run b as a command. Unquoted,
+# `$~x` (the value is a pattern) and `$=x` (the value is split into words) are not a plain argument either.
+_CAT_ARG = (r"""(?!-)(?:"[^"`$]*(?:\$\{?\w+\}?[^"`$]*)*"|'[^']*'|(?:\$\{\w+\}|\$(?![~=])|[^\s"'*?\[\]{}|;&()<>`\\$])+)""")
 CAT_FILE = re.compile(r"\$\(\s*cat\s+" + _CAT_ARG + r"\s*\)|`\s*cat\s+" + _CAT_ARG + r"\s*`")
+ANY_CAT = re.compile(r"\$\(\s*cat\b|`\s*cat\b")
+
+
+def plain_cat_only(text):
+    """Every $(cat ...) / `cat ...` on the line is the plain form (and there is at least one)."""
+    total = len(ANY_CAT.findall(text))
+    return total > 0 and total == len(CAT_FILE.findall(text))
 PROMPT_ONLY = re.compile(
     r"\bstarship\b|oh-my-posh|powerlevel10k|\bp10k\b|zsh-syntax-highlighting|fast-syntax-highlighting"
     r"|zsh-autosuggestions|zsh-history-substring-search|\bfzf\s+--zsh\b|\.fzf\.zsh\b|fzf/shell/(key-bindings|completion)"
@@ -666,7 +674,7 @@ def candidates(text):
     """[(cause, programs it accounts for, or None for "whatever else the line started")] matched by the line's text."""
     out = []
     fetch = _fetch_tools(text)
-    plain_cat = bool(CAT_FILE.search(text))
+    plain_cat = plain_cat_only(text)
     if plain_cat:
         # $(cat FILE) has a fix that caches nothing and reads the same file ($(<FILE)), whatever the variable is
         # called; the line's text stays masked, so a person makes that edit, not an agent
