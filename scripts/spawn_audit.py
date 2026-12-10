@@ -482,7 +482,7 @@ def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True, ou
         f"  4. 改完重新量：{me} doctor --out {short(out_dir)} --label 改后"
         "（同一个目录里的快照会排成时间线，报告里能看到改前改后）；只想快速看数字用 shell 命令。",
         f"  5. 确认行为没变：{me} compare {backup}" + ("" if rc == "~/.zshrc" else f" {rc}"),
-        "     退出码 0 = 两种方式都一致；1 = 只有应用起的 shell 不同（一般是有意只在终端里加载的东西）；"
+        "     退出码 0 = 比较的这些项在两种方式下都一致（没比较的项在输出末尾列出）；1 = 只有应用起的 shell 不同（一般是有意只在终端里加载的东西）；"
         "2 = 终端里的行为变了，要回头检查或恢复备份"
         "（往 PATH 里加了目录时也是 2：只有 PATH 一项不同、且只多了你加的那个目录，就是预期的）。",
     ]

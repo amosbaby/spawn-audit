@@ -125,6 +125,14 @@ class ParseAndDiffTest(unittest.TestCase):
         self.assertNotIn("没有改变 shell 的行为", statecmp.MEANING[0])
         self.assertIn("比较的这些项", statecmp.MEANING[0])
         self.assertIn(statecmp.NOT_COMPARED, statecmp.MEANING[0])
+        for name in ("commands", "zsh_scheduled_events"):  # left out whole, so an explicit `hash` or `sched` is not seen
+            self.assertIn(name, statecmp.EXCLUDED)
+        self.assertIn("hash", statecmp.NOT_COMPARED)
+        self.assertIn("sched", statecmp.NOT_COMPARED)
+
+    def test_exit_1_does_not_say_the_terminal_group_is_completely_identical(self):
+        self.assertNotIn("完全一致", statecmp.MEANING[1])
+        self.assertIn("比较的这些项", statecmp.MEANING[1])
 
     def test_a_section_the_probe_did_not_print_is_not_a_silent_same(self):
         whole = dict(self.old)

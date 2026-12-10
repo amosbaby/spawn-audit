@@ -516,6 +516,16 @@ class CliTest(unittest.TestCase):
         for text in ("cp -p ~/.zshrc", "compare ~/.zshrc.bak"):
             self.assertIn(text, steps)
 
+    def test_the_wording_around_compare_exit_0_claims_only_what_was_compared(self):
+        steps = spawn_audit.next_steps(self.tmp, None)
+        self.assertNotIn("两种方式都一致", steps)
+        self.assertIn("比较的这些项", steps)
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
+            readme = fh.read()
+        self.assertNotIn("完全一致", readme)
+        self.assertIn("hash", readme[readme.index("| `compare OLD_RC"):].split("\n", 1)[0])
+        self.assertIn("sched", readme[readme.index("| `compare OLD_RC"):].split("\n", 1)[0])
+
     def test_interrupt_kills_measured_shells(self):
         with mock.patch.object(shellstart, "collect", side_effect=KeyboardInterrupt), \
                 mock.patch.object(shellstart, "kill_all") as kill_all:
