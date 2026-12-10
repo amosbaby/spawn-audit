@@ -22,7 +22,7 @@ spawn-audit 把这套流程做成了工具：数清楚每种操作起多少个�
 open ~/spawn-audit-out/report.html
 ```
 
-首屏告诉你还有几处可以改、先改哪一个；每一处的改法、代价和验证办法在 `references/recipes.md` 里，小节标题就是报告里的代号（如 `nvm-no-use`、`tty-gate`）。标了「不用改」的行有意不动，报告里写了原因。`~/.zprofile`、`~/.zshenv`、`~/.zlogin` 或被 `source` 进来的文件里的行只列原因、不给改法：`compare` 只能比较 `~/.zshrc`，验证不了别的文件里的改动。
+首屏告诉你有几种改法、涉及几处、先改哪一个（终端末尾的「结论」说同一句话）；每一处的改法、代价和验证办法在 `references/recipes.md` 里，小节标题就是报告里的代号（如 `nvm-no-use`、`tty-gate`）。标了「不用改」的行有意不动，报告里写了原因。`~/.zprofile`、`~/.zshenv`、`~/.zlogin` 或被 `source` 进来的文件里的行只列原因、不给改法：`compare` 只能比较 `~/.zshrc`，验证不了别的文件里的改动。
 
 **3. 改一处，验证，再测**
 

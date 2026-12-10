@@ -347,10 +347,30 @@ def outside_text(section, limit=3):
             f"但 compare 只能比较 {rc}，验证不了这些文件里的改动，所以不给改法。")
 
 
+def todo_summary(snap):
+    """report.todo_summary(snap), the one place the to-do list is counted; None when the report module is not there or
+    broken (then nobody can say how many)."""
+    try:
+        rep = load("report")
+    except ModuleBroken:
+        return None
+    count = getattr(rep, "todo_summary", None) if rep else None
+    return count(snap) if count else None
+
+
+def todo_text(snap):
+    """The sentence about the to-do list, the same one the first screen of the report says."""
+    summary = todo_summary(snap)
+    if summary is None:
+        return "没能统计有几种改法：HTML 报告那一项没装或出错了。"
+    text = summary["head"] + "。" + (summary["note"] + "。" if summary["note"] else "")
+    return text + ("具体改法见上面对应的各步和报告。" if summary["recipes"] else "")
+
+
 def conclusion(snap):
     section = snap.get("shell_start")
     if not section:
-        return "没量到开 shell 的数据（这一步被跳过了）。"
+        return "没量到开 shell 的数据（这一步被跳过了）。" + todo_text(snap)
     totals = {m["mode"]: m["total"] for m in section.get("modes", [])}
     head = (f"开一个 shell：应用起的（没有终端）每次连带启动 {totals.get('notty', '?')} 个程序，"
             f"终端窗口里的每次 {totals.get('tty', '?')} 个。")
@@ -368,31 +388,13 @@ def conclusion(snap):
             why = catalog.CAUSES.get(r.get("cause"), "原因没认出来")
             parts.append(f"{r['file']}:{r['line']}（{r['count']} 个，{why}）")
         head += "最多的几项来自：" + "；".join(parts) + "。"
-    todo = {(r["file"], r["line"]) for m in section.get("modes", []) for r in m.get("by_line", []) if r.get("recipe")}
-    # the same total the first screen of the HTML report gives: start-up lines, shims and hooks together
-    other = []
-    n = sum(1 for r in snap.get("shims") or [] if r.get("recipe"))
-    if n:
-        other.append(f"{n} 个命令经过垫片、有改法")
-    n = sum(1 for r in snap.get("hooks") or [] if r.get("recipe"))
-    if n:
-        other.append(f"{n} 个钩子有改法")
-    if todo:
-        tail = f"启动文件里有 {len(todo)} 行标了改法，值得改。"
-    elif other:
-        tail = "启动文件里没有标了改法的行。"
-    else:
-        tail = "现在没有标了改法的地方，暂时不用改。"
-    if other:
-        tail += "另外 " + "，".join(other) + "（见上面对应的一步和报告）。"
-    return head + tail + outside_text(section)
+    return head + todo_text(snap) + outside_text(section)
 
 
 def has_todo(snap):
-    """Whether anything in the snapshot carries a recipe (start-up lines, shims or hooks)."""
-    rows = [r for m in (snap.get("shell_start") or {}).get("modes", []) for r in m.get("by_line", [])]
-    rows += list(snap.get("shims") or []) + list(snap.get("hooks") or [])
-    return any(isinstance(r, dict) and r.get("recipe") for r in rows)
+    """Whether anything in the snapshot is a to-do: a recipe on a start-up line in the rc, a shim or a hook."""
+    summary = todo_summary(snap)
+    return bool(summary and summary["recipes"])
 
 
 def next_steps(out_dir, report_path, rc="~/.zshrc", rc_found=True, todo=True, outside=""):

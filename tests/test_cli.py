@@ -19,7 +19,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import spawn_audit  # noqa: E402
-from sa import schema, shellstart, statecmp  # noqa: E402
+from sa import report as report_module, schema, shellstart, statecmp  # noqa: E402
 
 SCRIPT = os.path.join(ROOT, "scripts", "spawn_audit.py")
 FIX = os.path.join(ROOT, "tests", "fixtures", "cli")
@@ -60,6 +60,7 @@ def missing(*names):
 
 class FakeReport:
     calls = []
+    todo_summary = staticmethod(report_module.todo_summary)  # the one counting function; not what is being faked
 
     @staticmethod
     def render(snapshots, title=None):
@@ -148,6 +149,34 @@ class CliTest(unittest.TestCase):
         self.assertEqual(snap["label"], "改前")
         self.assertEqual(snap["shell_start"], section())
         self.assertNotIn(HOME, out)
+
+    # fixture -> what the first screen of the report and the terminal conclusion both say about the to-do list
+    TODO_SAYS = {
+        "clean": ["没有需要改的"], "hooks-many": ["没有需要改的"], "watch-multi": ["没有需要改的"],
+        "minimal": ["有 1 种改法，涉及 1 处", "另有 1 个进程没认出原因"],
+        "timeline-1": ["有 5 种改法，涉及 7 处"], "timeline-2": ["有 3 种改法，涉及 5 处"],
+        "timeline-3": ["有 2 种改法，涉及 4 处"], "timeline-4": ["有 1 种改法，涉及 1 处"],
+        "unknown": ["没有已知需要改的，8 个进程没认出原因"],
+    }
+
+    def test_terminal_conclusion_and_report_first_screen_count_the_same(self):
+        for name, says in self.TODO_SAYS.items():
+            with open(os.path.join(ROOT, "tests", "fixtures", "report", name + ".json"), encoding="utf-8") as fh:
+                snap = json.load(fh)
+            hero = re.search(r'<section class="hero".*?</section>', report_module.render([snap]), re.S).group(0)
+            hero = re.sub(r"<[^>]+>", " ", hero)
+            for text in says:
+                with self.subTest(fixture=name, says=text):
+                    self.assertIn(text, spawn_audit.conclusion(snap))
+                    self.assertIn(text, hero)
+
+    def test_a_line_outside_the_rc_is_not_a_to_do_on_either_side(self):
+        snap = {"schema": 1, "shell_start": self.outside_section(), "machine": MACHINE}
+        for m in snap["shell_start"]["modes"]:
+            m["by_line"][0]["recipe"] = "pyenv-init-static"  # even a snapshot that still carries one
+        self.assertEqual(report_module.todo_summary(snap)["recipes"], [])
+        self.assertNotIn("种改法", spawn_audit.conclusion(snap))
+        self.assertFalse(spawn_audit.has_todo(snap))
 
     def read_only_dir(self):
         path = os.path.join(self.tmp, "ro")
@@ -304,7 +333,7 @@ class CliTest(unittest.TestCase):
             self.assertIn("~/.zprofile:2", text)
             self.assertIn("compare 只能比较 ~/.zshrc", text)
             self.assertIn("不给改法", text)
-        self.assertNotIn("标了改法，值得改", conclusion)
+        self.assertNotIn("种改法", conclusion)
 
     def test_outside_lines_are_said_next_to_a_real_todo(self):
         with mock.patch.object(shellstart, "collect", return_value=self.outside_section(True)), missing("shims", "hooks"), \
@@ -313,7 +342,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("cp -p ~/.zshrc ~/.zshrc.bak-", out)  # the rc line with a recipe: the usual steps
         conclusion, steps = out.split("==== 结论\n", 1)[1].split("下一步：", 1)
-        self.assertIn("启动文件里有 1 行标了改法", conclusion)
+        self.assertIn("有 1 种改法，涉及 1 处", conclusion)
         for text in (conclusion, steps):
             self.assertIn("~/.zprofile:2", text)
             self.assertIn("不给改法", text)

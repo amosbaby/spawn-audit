@@ -62,7 +62,9 @@ def collect(**opts) -> dict      # 返回下面「快照」里自己那一段
 def render_text(section) -> str  # 终端里给人看的中文文本
 ```
 
-`report.py` 提供 `render(snapshots: list, title: str = None) -> str`，返回完整 HTML 字符串。
+`report.py` 提供 `render(snapshots: list, title: str = None) -> str`，返回完整 HTML 字符串；还有 `todo_summary(snapshot) -> dict`：
+待办只在这里数一次（`recipes` 改法代号、`places` 涉及几处、`unknown` 没认出原因的进程数，另有两边都照说的 `head` / `note` 两句话），
+终端的「结论」和报告首屏都用它。`outside_rc` 的行不算待办。
 
 `proctrack.py`：`pids()`、`info(pid)`、`argv(pid)`、`start_time(pid)`、`track2(root, max_secs, known, is_done)`
 （返回 `(seen, life)`，`seen[pid] = {"name", "ppid", "t"}`）和 `follow(…)`（多返回每个进程的启动时间、主进程用时、

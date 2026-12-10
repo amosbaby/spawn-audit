@@ -270,7 +270,8 @@ def _todos(snap):
     ss = snap["shell_start"]
     if ss:
         per_mode = {}
-        for item in _merge_rows(snap, lambda r: r["recipe"]):
+        # a line outside the rc keeps its cause but is not a to-do: compare cannot verify a change to it
+        for item in _merge_rows(snap, lambda r: r["recipe"] and not r["outside_rc"]):
             code = item["row"]["recipe"]
             t = get(code)
             for mode, n in item["counts"].items():
@@ -318,6 +319,44 @@ def _todos(snap):
     out = list(todos.values())
     out.sort(key=lambda t: (-t["save"], t["code"]))
     return out
+
+
+def _unknown_procs(now):
+    """Processes with no known cause, in the worse way of starting a shell: those the trace could not charge to a line
+    plus those on lines whose cause was not recognised."""
+    ss = now["shell_start"]
+    unknown = 0
+    if ss:
+        for m in ss["modes"].values():
+            unknown = max(unknown, m["unattributed"] + sum(r["count"] for r in m["rows"] if not r["cause"]))
+    return unknown
+
+
+def _summary(now, todos):
+    recipes = [t["code"] for t in todos]
+    places = sum(len(t["places"]) for t in todos)
+    unknown = _unknown_procs(now)
+    if recipes:
+        head = "有 {} 种改法，涉及 {} 处".format(len(recipes), fmt_n(places))
+        note = "另有 {} 个进程没认出原因".format(fmt_n(unknown)) if unknown else ""
+    elif unknown:
+        head, note = "没有已知需要改的，{} 个进程没认出原因".format(fmt_n(unknown)), ""
+    else:
+        head, note = "没有需要改的", ""
+    return {"recipes": recipes, "places": places, "unknown": unknown, "head": head, "note": note}
+
+
+def todo_summary(snapshot):
+    """What there is to do in one snapshot, counted once for everyone: the first screen of the report and the
+    terminal conclusion (spawn_audit.conclusion) both use this, so they cannot disagree.
+
+    -> {"recipes": [codes, the one that saves most first], "places": how many places they touch (start-up lines, shims
+    and hooks together; a line seen in both ways of starting counts once), "unknown": processes with no known cause,
+    "head": the sentence both sides say ("有 N 种改法，涉及 M 处"), "note": "另有 U 个进程没认出原因" when there are
+    recipes and also unknown processes, else ""}. A line outside the rc (outside_rc) is not a to-do. Never raises on
+    a malformed snapshot."""
+    now = _norm(snapshot if isinstance(snapshot, dict) else {}, 0)
+    return _summary(now, _todos(now))
 
 
 def _level(n):
@@ -372,18 +411,12 @@ def _hero(snaps, now, todos):
     ss = now["shell_start"]
     parts = ['<p class="eyebrow">结论 · {}{}</p>'.format(
         esc(now["label"]), " · " + esc(fmt_time(now["created_at"])) if now["created_at"] else "")]
-    unknown = 0  # processes with no known cause, in the worse mode
-    if ss:
-        for m in ss["modes"].values():
-            unknown = max(unknown, m["unattributed"] + sum(r["count"] for r in m["rows"] if not r["cause"]))
+    summary = _summary(now, todos)  # the same counting as the terminal conclusion (todo_summary)
+    unknown = summary["unknown"]
     if todos:
-        top = todos[0]
-        parts.append('<h2 class="headline">还有 {} 处可以改，先改「{}」</h2>'.format(
-            len(todos), esc(_recipe_title(top["code"]))))
-    elif unknown:
-        parts.append('<h2 class="headline">没有已知需要改的，{} 个进程没认出原因</h2>'.format(fmt_n(unknown)))
+        parts.append('<h2 class="headline">{}，先改「{}」</h2>'.format(esc(summary["head"]), esc(_recipe_title(todos[0]["code"]))))
     else:
-        parts.append('<h2 class="headline">没有需要改的</h2>')
+        parts.append('<h2 class="headline">{}</h2>'.format(esc(summary["head"])))
     stuck = [mode_short(k) for k, m in ss["modes"].items() if m["incomplete"]] if ss else []
     if stuck:  # said before any number: the totals below are lower bounds, not results
         parts[-1] = '<h2 class="headline">这次没量完</h2>'
@@ -439,6 +472,8 @@ def _hero(snaps, now, todos):
             items.append('<li><a href="#fix-{}">{}</a><span class="save-line">{}</span></li>'.format(
                 esc(t["code"]), esc(_recipe_title(t["code"])), "；".join(t["parts"]) or "能少的数量没量出来"))
         parts.append('<div class="first-fix"><p class="ff-title">最该先改</p><ol>{}</ol></div>'.format("".join(items)))
+        if summary["note"]:
+            parts.append('<p class="note">{}，见下面「<a href="#keep-unknown">没认出来的</a>」。</p>'.format(esc(summary["note"])))
     else:
         if unknown:
             reason = ("快照里没有带改法的条目，但有 {} 个进程没认出原因，见下面「<a href=\"#keep-unknown\">没认出来的</a>」。"
