@@ -598,6 +598,33 @@ class LinesCommandTest(unittest.TestCase):
                     f.write("setopt autocd\n")
                 self.assertEqual(self.run_cli("lines", os.path.join(d, name), "1").returncode, 0, name)
 
+    def test_a_link_with_a_shell_name_to_a_file_that_is_not_one_is_refused(self):
+        marker = "SYNTHETIC-CONTENT-4c1e"
+        with tempfile.TemporaryDirectory() as d:
+            for target in ("settings.json", "notes.txt"):
+                with open(os.path.join(d, target), "w", encoding="utf-8") as f:
+                    f.write('{"k": "%s"}\n' % marker)
+                os.symlink(os.path.join(d, target), os.path.join(d, target + ".zsh"))
+                os.symlink(os.path.join(d, target), os.path.join(d, ".zshrc-" + target))
+                for link in (target + ".zsh", ".zshrc-" + target):
+                    r = self.run_cli("lines", os.path.join(d, link), "1")
+                    self.assertEqual(r.returncode, 64, link)
+                    self.assertNotIn(marker, r.stdout + r.stderr, link)
+            # a dotfiles setup: ~/.zshrc is a link to a file that is itself a start-up file (named with or without the dot)
+            for target in ("zshrc", ".zshrc", "aliases.zsh"):
+                with open(os.path.join(d, target), "w", encoding="utf-8") as f:
+                    f.write("setopt autocd\n")
+                os.symlink(os.path.join(d, target), os.path.join(d, "link-" + target + ".zsh"))
+                self.assertEqual(self.run_cli("lines", os.path.join(d, "link-" + target + ".zsh"), "1").returncode, 0, target)
+
+    def test_is_shell_file_checks_both_names(self):
+        from sa import secretfiles
+        with tempfile.TemporaryDirectory() as d:
+            os.symlink(os.path.join(d, "settings.json"), os.path.join(d, "innocent.zsh"))
+            self.assertFalse(secretfiles.is_shell_file(os.path.join(d, "innocent.zsh")))  # dangling or not
+            self.assertTrue(secretfiles.is_shell_file(os.path.join(d, "plain.zsh")))  # a file that does not exist yet
+            self.assertFalse(secretfiles.is_shell_file(os.path.join(d, "settings.json")))
+
 
 if __name__ == "__main__":
     unittest.main()

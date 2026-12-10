@@ -37,5 +37,12 @@ def is_secret_file(path):
 
 
 def is_shell_file(path):
-    """True for a zsh start-up file, a backup of one (.zshrc.bak-…) or a *.zsh / *.sh / *.bash file."""
-    return bool(SHELL_FILE.match(os.path.basename(path.rstrip("/"))))
+    """True for a zsh start-up file, a backup of one (.zshrc.bak-…) or a *.zsh / *.sh / *.bash file. For a symlink the
+    name of what it points to has to be one too: a link called notes.zsh to some settings.json is not a shell file
+    (is_secret_file looks at both names as well). A dotfiles setup passes: ~/.zshrc -> ~/dotfiles/zshrc."""
+    names = {os.path.basename(path.rstrip("/"))}
+    try:
+        names.add(os.path.basename(os.path.realpath(path)))
+    except OSError:
+        pass
+    return all(SHELL_FILE.match(n) for n in names if n)

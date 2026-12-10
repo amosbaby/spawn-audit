@@ -69,7 +69,7 @@ def render_text(section) -> str  # 终端里给人看的中文文本
 是否超时、主进程退出后还在跑的进程数）。`shims.py`、`watch.py` 直接 import 它。
 
 `secretfiles.py` 是「按文件名拒绝打开」的唯一名单：`is_secret_file(path)`（密钥类文件，谁都不读）和
-`is_shell_file(path)`（`lines` 只肯显示的文件类型）。
+`is_shell_file(path)`（`lines` 只肯显示的文件类型；链接的名字和它指向的文件的名字都要是）。
 
 ## 命令行
 
