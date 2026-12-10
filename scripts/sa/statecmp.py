@@ -322,7 +322,8 @@ def diff_path(old_lines, new_lines):
             "reordered": [d for d in old if d in new] != [d for d in new if d in old]}
 
 
-def diff_section(key, old_lines, new_lines):
+def diff_section(key, old_lines, new_lines, volatile=()):
+    """volatile: names of items that change on every start, set aside: a difference in them is not counted."""
     if key == "path":
         return diff_path(old_lines, new_lines)
     a, b = items(key, old_lines), items(key, new_lines)
@@ -332,7 +333,7 @@ def diff_section(key, old_lines, new_lines):
         b = {k: v for k, v in b.items() if k in a}
     removed = sorted(set(a) - set(b))
     added = sorted(set(b) - set(a))
-    changed = sorted(k for k in set(a) & set(b) if a[k] != b[k])
+    changed = sorted(k for k in set(a) & set(b) if a[k] != b[k] and k not in volatile)
     row = {"key": key, "title": TITLES[key], "same": not (removed or added or changed), "old_n": len(a), "new_n": len(b),
            "removed": [_shown_text(n) for n in removed], "added": [_shown_text(n) for n in added],
            "changed": [_shown_text(n) for n in changed]}
@@ -343,9 +344,26 @@ def diff_section(key, old_lines, new_lines):
     return row
 
 
-def compare_states(old, new):
-    rows = [diff_section(key, old.get(key, []), new.get(key, [])) for key, _ in SECTIONS]
-    return rows
+def compare_states(old, new, volatile=None):
+    volatile = volatile or {}
+    return [diff_section(key, old.get(key, []), new.get(key, []), volatile.get(key, ())) for key, _ in SECTIONS]
+
+
+def volatile_names(old, again):
+    """Items both starts of the same (old) file have, with a different digest: they change on every start. -> {section:
+    [names]} over the sections compared by digest."""
+    out = {}
+    for key, _ in SECTIONS:
+        if key in DIGESTED:
+            a, b = items(key, old.get(key, [])), items(key, again.get(key, []))
+            names = sorted(k for k in a if k in b and a[k] != b[k])
+            if names:
+                out[key] = names
+    return out
+
+
+def lost_sections(*states):
+    return [title for key, title in SECTIONS if any(key not in st for st in states)]
 
 
 # Why a start gave no state, by state()'s "why".
@@ -355,6 +373,9 @@ FAILURE = {
     "exited": "用{side}配置启动的 shell，探针的输出没送回来：shell 已经退出，不是卡住。最常见的原因是它没等探针运行就退出了"
               "（这份配置或它 source 的文件里有 exit 或 exec，或者某条命令让 shell 退出了）；探针的输出被别处拿走了也会这样",
 }
+
+
+AGAIN = "为了确认差异是不是每次启动都会变的值，把旧配置再启动一次，没有成功：{why}"
 
 
 def compare(old_rc, new_rc=None):
@@ -383,14 +404,34 @@ def compare(old_rc, new_rc=None):
                 sides = [(side, w) for side, w in (("旧", old_why), ("新", new_why)) if w]
             why = [FAILURE[w].format(side=side, secs=int(START_SECS)) for side, w in sides]
             entry.update(same=False, error="；".join(why), sections=[])
-        elif any(key not in state for state in (old, new) for key, _ in SECTIONS):
+        elif lost_sections(old, new):
             # A section the probe never printed would read as "nothing on either side": a silent "same".
-            lost = [title for key, title in SECTIONS if key not in old or key not in new]
-            entry.update(same=False, error="探针的输出不完整，这几项没取到：" + "、".join(lost), sections=[])
+            entry.update(same=False, error="探针的输出不完整，这几项没取到：" + "、".join(lost_sections(old, new)),
+                         sections=[])
         else:
             entry["sections"] = compare_states(old, new)
-            entry["same"] = all(r["same"] for r in entry["sections"])
-            entry["error"] = None
+            entry["error"], entry["volatile"] = None, []
+            if any(r["changed"] for r in entry["sections"]):
+                # Both sides have an item and its value differs: a change, or something that is different on every
+                # start (a time, a random number kept in a variable). Start the old file once more to tell.
+                again, again_why = state(old_abs, tty)
+                if again is None:
+                    entry.update(same=False, sections=[], error=AGAIN.format(
+                        why=FAILURE[again_why].format(side="旧", secs=int(START_SECS))))
+                elif lost_sections(again):
+                    entry.update(same=False, sections=[], error=AGAIN.format(
+                        why="探针的输出不完整，这几项没取到：" + "、".join(lost_sections(again))))
+                else:
+                    seen = {r["key"]: r["changed"] for r in entry["sections"]}
+                    vol = {k: [n for n in names if _shown_text(n) in seen[k]]
+                           for k, names in volatile_names(old, again).items()}
+                    vol = {k: names for k, names in vol.items() if names}
+                    entry["sections"] = compare_states(old, new, vol)
+                    entry["volatile"] = [{"key": k, "title": TITLES[k], "names": [_shown_text(n) for n in vol[k]]}
+                                         for k, _ in SECTIONS if k in vol]
+            if entry["error"] is None:
+                entry["same"] = all(r["same"] for r in entry["sections"])
+            entry["secs"] = round(time.monotonic() - t0, 1)
         result["modes"].append(entry)
     result["exit_code"] = exit_code(result)
     return result
@@ -411,7 +452,8 @@ def exit_code(result):
 NOT_COMPARED = ("启动耗时和起了多少进程（用 shell 子命令量）、配置写到磁盘上的文件和起的后台进程、已经打开的文件描述符、"
                 "ulimit 的硬限制、位置参数和名字带符号的特殊参数（如 $-）、整张命令哈希表（配置里显式写的 hash 名字=路径 看不到）、"
                 "整张定时事件表（配置里的 sched 看不到），以及 zsh 自己每次启动都会变的参数"
-                "（随机数、时间、进程号等；清单见 statecmp.EXCLUDED）")
+                "（随机数、时间、进程号等；清单见 statecmp.EXCLUDED），以及配置存进普通变量、每次启动都会变的值"
+                "（compare 自己识别，按名字单独列在输出里，不计入结论）")
 
 MEANING = {
     0: "结论：比较的这些项在两种方式下都一致（退出码 0）。这只说明比较过的项一致，没比较的不在内：" + NOT_COMPARED + "。",
@@ -457,9 +499,9 @@ def render_text(result):
                     out.append(line)
             if r.get("reordered"):
                 out.append("        两边都有的目录先后顺序变了")
-            if r["key"] == "params":
-                out.append("        没导出的参数里如果有每次启动都会变的（比如插件存的时间戳），同一份配置自比也会报不同；"
-                           "先自比一次，自比就不一致的话，这一项不能拿来判断")
+        if m.get("volatile"):
+            out.append("    没法比较（每次启动都会变，把旧配置再启动一次，两次就不一样；没有计入结论，它们的改动这里看不出来）："
+                       + "；".join(f"{v['title']}：{'、'.join(v['names'])}" for v in m["volatile"]))
     out.append("")
     out.append(MEANING.get(result.get("exit_code"), ""))
     return "\n".join(out)

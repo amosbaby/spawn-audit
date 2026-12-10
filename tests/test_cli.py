@@ -845,6 +845,12 @@ class SkillContractTest(unittest.TestCase):
 
         compare_result = {"old": "o", "new": "n", "exit_code": 4, "modes": [
             {"mode": "notty", "secs": 0.1, "same": False, "sections": [], "error": statecmp.FAILURE["exited"].format(side="旧", secs=90)}]}
+        unreached_result = {"old": "o", "new": "n", "exit_code": 4, "modes": [
+            {"mode": "notty", "secs": 0.1, "same": False, "sections": [],
+             "error": statecmp.FAILURE["unreached"].format(side="旧、新", secs=90)}]}
+        volatile_result = {"old": "o", "new": "n", "exit_code": 0, "modes": [
+            {"mode": "notty", "secs": 0.1, "same": True, "sections": [], "error": None,
+             "volatile": [{"key": "params", "title": "其余参数", "names": ["STAMP"]}]}]}
         with open(os.path.join(ROOT, "assets", "pyenv-fast", "check.py"), encoding="utf-8") as fh:
             check_py = fh.read()
         real_import = importlib.import_module
@@ -888,6 +894,8 @@ class SkillContractTest(unittest.TestCase):
             "doctor-skipped": doctor_with_failed_shims(),
             "login-error": login_error(),
             "compare-exited": statecmp.render_text(compare_result),
+            "compare-unreached": statecmp.render_text(unreached_result),
+            "compare-volatile": statecmp.render_text(volatile_result),
             "report-directory": directory,
             "report-broken-module": broken_module,
             "check-py": check_py,
@@ -899,7 +907,7 @@ class SkillContractTest(unittest.TestCase):
         # step 2: has the measurement finished?
         ("这次没量完", ["conclusion-stuck", "conclusion-unreached", "report-stuck", "report-unreached"]),
         ("没量完：", ["shell-stuck", "shell-unreached"]),
-        ("没有走到 .zshrc", ["shell-unreached", "conclusion-unreached", "report-unreached"]),
+        ("没有走到 .zshrc", ["shell-unreached", "conclusion-unreached", "report-unreached", "compare-unreached"]),
         ("跳过了：", ["doctor-skipped"]),
         ("没拿到登录 shell 的 PATH", ["doctor-skipped", "login-error"]),
         ("没有找到 shell 配置文件", ["shell-no-rc", "next-steps-no-rc", "report-no-rc"]),
@@ -924,6 +932,7 @@ class SkillContractTest(unittest.TestCase):
         ("没有需要改的", ["conclusion-clean", "report-clean"]),
         # the other commands
         ("探针的输出没送回来", ["compare-exited"]),
+        ("没法比较（每次启动都会变", ["compare-volatile"]),
         ("输出位置写不了", ["report-directory"]),
         ("这一项出错了", ["report-broken-module"]),
         # step 5: check.py names the missing links in English

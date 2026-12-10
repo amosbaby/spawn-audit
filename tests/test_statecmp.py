@@ -458,6 +458,86 @@ class StateCompareKindsTest(unittest.TestCase):
         self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
 
 
+class StateCompareVolatileTest(unittest.TestCase):
+    """A start-up file that stores something that changes on every start (a time, a random number) in a variable: the
+    two sides differ even for the same file. The tool starts the old file once more to tell, and sets those aside."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="sa-statecmp-volatile-")
+        self.addCleanup(shutil.rmtree, self.home, True)
+        patch = mock.patch.object(shellstart, "HOME", self.home)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def rc(self, name, text):
+        path = os.path.join(self.home, name)
+        with open(path, "w") as fh:
+            fh.write(text)
+        return path
+
+    STAMPS = "zmodload zsh/datetime\nPLAIN_STAMP=$EPOCHREALTIME\nexport EXPORTED_RAND=$RANDOM$RANDOM\n"
+
+    def volatile(self, mode):
+        return {v["key"]: v["names"] for v in mode["volatile"]}
+
+    def test_values_that_change_on_every_start_do_not_make_a_file_differ_from_itself(self):
+        rc = self.rc("a.zsh", self.STAMPS + "export STABLE=1\n")
+        with mock.patch.object(statecmp, "state", wraps=statecmp.state) as state:
+            result = statecmp.compare(rc, rc)
+        self.assertEqual(state.call_count, 6)  # per way of starting: old, new, and the old one once more
+        self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
+        for m in result["modes"]:
+            self.assertEqual(self.volatile(m), {"params": ["PLAIN_STAMP"], "values": ["EXPORTED_RAND"]})
+        text = statecmp.render_text(result)
+        self.assertIn("每次启动都会变", text)
+        self.assertIn("PLAIN_STAMP", text)  # listed by name, once per way of starting
+        self.assertIn("EXPORTED_RAND", text)
+        self.assertIn("没有计入结论", text)
+        self.assertIn("没法比较", text)
+        self.assertEqual(private_hits(json.dumps(result, ensure_ascii=False) + text), [])
+
+    def test_a_stable_difference_is_still_found_and_a_removed_volatile_one_is_a_difference(self):
+        old = self.rc("old.zsh", self.STAMPS + "export STABLE=1\nPLAIN_STABLE=1\n")
+        new = self.rc("new.zsh", "zmodload zsh/datetime\nexport EXPORTED_RAND=$RANDOM$RANDOM\nexport STABLE=2\nPLAIN_STABLE=2\n")
+        result = statecmp.compare(old, new)
+        self.assertEqual(result["exit_code"], 2, statecmp.render_text(result))
+        for m in result["modes"]:
+            rows = by_key(m["sections"])
+            self.assertEqual(rows["values"]["changed"], ["STABLE"])  # EXPORTED_RAND is set aside, STABLE is not
+            self.assertEqual(rows["params"]["changed"], ["PLAIN_STABLE"])
+            self.assertEqual(rows["params"]["removed"], ["PLAIN_STAMP"])  # gone on one side: a difference as before
+            self.assertEqual(self.volatile(m), {"values": ["EXPORTED_RAND"]})
+
+    def test_no_volatile_name_means_no_extra_start(self):
+        rc = self.rc("a.zsh", "export STABLE=1\nPLAIN_STABLE=1\n")
+        other = self.rc("b.zsh", "export STABLE=2\nPLAIN_STABLE=1\n")
+        with mock.patch.object(statecmp, "state", wraps=statecmp.state) as state:
+            self.assertEqual(statecmp.compare(rc, rc)["exit_code"], 0)
+            self.assertEqual(state.call_count, 4)  # nothing differs: no second start of the old file
+        with mock.patch.object(statecmp, "state", wraps=statecmp.state) as state:
+            result = statecmp.compare(rc, other)
+            self.assertEqual(state.call_count, 6)  # a difference: the old file is started once more to check it
+        self.assertEqual(result["exit_code"], 2)
+        for m in result["modes"]:
+            self.assertEqual(m["volatile"], [])
+            self.assertEqual(by_key(m["sections"])["values"]["changed"], ["STABLE"])
+
+    def test_an_extra_start_that_fails_is_an_unfinished_compare_not_a_swallowed_difference(self):
+        old, new = fixture("old.txt"), fixture("new.txt")
+        answers = [(old, None), (new, None), (None, "timeout")] * 2
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(shellstart, "HOME", home):
+            a, b = (os.path.join(home, n) for n in ("a.zsh", "b.zsh"))
+            for path in (a, b):
+                open(path, "w").close()
+            with mock.patch.object(statecmp, "state", side_effect=answers):
+                result = statecmp.compare(a, b)
+        self.assertEqual(result["exit_code"], 4)
+        for m in result["modes"]:
+            self.assertIn("旧", m["error"])
+            self.assertIn("再启动一次", m["error"])
+            self.assertEqual(m["sections"], [])
+
+
 class StateCompareNoRcsTest(unittest.TestCase):
     """A start-up file that stops zsh reading any later file (`setopt no_rcs` in ~/.zshenv) means the file being
     compared was never read: the compare is not finished, and says no difference it did not measure. A synthetic home."""
