@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 332" role="img" aria-labelledby="t d">
+  <title id="t">每改一步，开一个 shell 还要起多少进程</title>
+  <desc id="d">改前 211 个；加载 nvm 的那行加 --no-use 后 34 个；pyenv init 换成固定代码后 13 个；最后一步之后，应用起的 shell 是 5 个，终端窗口里的是 11 个。</desc>
+  <style>
+    text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+    .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    .bg{fill:#fff;stroke:#e7e7e7}
+    .h{fill:#191919;font-size:16px;font-weight:700}
+    .t{fill:#191919;font-size:13px}
+    .b{fill:#191919;font-size:13.5px;font-weight:700}
+    .s{fill:#666;font-size:12px}
+    .n{fill:#191919;font-size:21px;font-weight:700}
+    .u{fill:#666;font-size:12px;font-weight:400}
+    .axis{stroke:#c2c2c2;stroke-width:1}
+    .arrow{stroke:#666;stroke-width:1.4;fill:none}
+    .s1{fill:#257de0}.s2{fill:#f47230}.s3{fill:#00b894}
+    .panel{fill:#f9f9f9;stroke:#e7e7e7}
+    .key{fill:#eef5fd;stroke:#257de0}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#191919;stroke:#303030}
+      .h,.t,.b,.n{fill:#efefef}
+      .s,.u{fill:#9c9c9c}
+      .axis{stroke:#474747}
+      .arrow{stroke:#9c9c9c}
+      .s1{fill:#338ced}.s2{fill:#e76624}.s3{fill:#00a888}
+      .panel{fill:#0b0b0b;stroke:#303030}
+      .key{fill:#13233a;stroke:#338ced}
+    }
+  </style>
+  <rect class="bg" x="0.5" y="0.5" width="959" height="331" rx="12"/>
+  <text x="28" y="38" class="h">每改一步，开一个 shell 还要起多少进程</text>
+  <text x="28" y="60" class="s">个 / 次，在一台机器上实测。34、13、5 都在后台应用的真实 shell 上确认过。</text>
+  <rect class="s1" x="28" y="76" width="11" height="11" rx="3"/>
+  <text x="46" y="86" class="s">应用在后台起的 shell（没有终端）</text>
+  <rect class="s2" x="270" y="76" width="11" height="11" rx="3"/>
+  <text x="288" y="86" class="s">终端窗口里的 shell</text>
+  <text x="388" y="130" class="t" text-anchor="end">改前</text>
+  <path class="s1" d="M404 110h466.0a4 4 0 0 1 4 4v6.0a4 4 0 0 1 -4 4h-466.0z"/>
+  <text x="882.0" y="121.5" class="s">211</text>
+  <path class="s2" d="M404 126h466.0a4 4 0 0 1 4 4v6.0a4 4 0 0 1 -4 4h-466.0z"/>
+  <text x="882.0" y="137.5" class="s">211</text>
+  <text x="388" y="184" class="t" text-anchor="end">加载 nvm 的那行加 <tspan class="m">--no-use</tspan></text>
+  <path class="s1" d="M404 164h71.7a4 4 0 0 1 4 4v6.0a4 4 0 0 1 -4 4h-71.7z"/>
+  <text x="487.7" y="175.5" class="s">34</text>
+  <path class="s2" d="M404 180h71.7a4 4 0 0 1 4 4v6.0a4 4 0 0 1 -4 4h-71.7z"/>
+  <text x="487.7" y="191.5" class="s">34</text>
+  <text x="388" y="238" class="t" text-anchor="end"><tspan class="m">pyenv init</tspan> 换成它输出的固定代码</text>
+  <path class="s1" d="M404 218h25.0a4 4 0 0 1 4 4v6.0a4 4 0 0 1 -4 4h-25.0z"/>
+  <text x="441.0" y="229.5" class="s">13</text>
+  <path class="s2" d="M404 234h25.0a4 4 0 0 1 4 4v6.0a4 4 0 0 1 -4 4h-25.0z"/>
+  <text x="441.0" y="245.5" class="s">13</text>
+  <text x="388" y="283" class="t" text-anchor="end">没终端时跳过提示符类插件；缓存 zoxide 的初始化；</text>
+  <text x="388" y="301" class="t" text-anchor="end"><tspan class="m">$(cat 文件)</tspan> 换成 <tspan class="m">$(&lt;文件)</tspan></text>
+  <path class="s1" d="M404 272h7.1a4 4 0 0 1 4 4v6.0a4 4 0 0 1 -4 4h-7.1z"/>
+  <text x="423.1" y="283.5" class="s">5</text>
+  <path class="s2" d="M404 288h20.5a4 4 0 0 1 4 4v6.0a4 4 0 0 1 -4 4h-20.5z"/>
+  <text x="436.5" y="299.5" class="s">11</text>
+  <line class="axis" x1="403.5" y1="104" x2="403.5" y2="310"/>
+</svg>

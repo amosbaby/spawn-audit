@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 524" role="img" aria-labelledby="t d">
+  <title id="t">排查是怎么一步步收窄的</title>
+  <desc id="d">现象是负载长期在 50 到 88 之间。先分出三个原因：内存换页、安全软件常驻占 CPU、后台每秒起上百个短命进程。再用对照实验量出起一个进程比打开一次文件贵一个数量级。最后找到三处起进程的来源并改掉：看门脚本每秒 12 个降到 1 个，经垫片的 python3 每次 84 个降到 1 个，后台应用起的 shell 每次 211 个降到 5 个。</desc>
+  <style>
+    text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+    .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    .bg{fill:#fff;stroke:#e7e7e7}
+    .h{fill:#191919;font-size:16px;font-weight:700}
+    .t{fill:#191919;font-size:13px}
+    .b{fill:#191919;font-size:13.5px;font-weight:700}
+    .s{fill:#666;font-size:12px}
+    .n{fill:#191919;font-size:21px;font-weight:700}
+    .u{fill:#666;font-size:12px;font-weight:400}
+    .axis{stroke:#c2c2c2;stroke-width:1}
+    .arrow{stroke:#666;stroke-width:1.4;fill:none}
+    .s1{fill:#257de0}.s2{fill:#f47230}.s3{fill:#00b894}
+    .panel{fill:#f9f9f9;stroke:#e7e7e7}
+    .key{fill:#eef5fd;stroke:#257de0}
+    @media (prefers-color-scheme: dark){
+      .bg{fill:#191919;stroke:#303030}
+      .h,.t,.b,.n{fill:#efefef}
+      .s,.u{fill:#9c9c9c}
+      .axis{stroke:#474747}
+      .arrow{stroke:#9c9c9c}
+      .s1{fill:#338ced}.s2{fill:#e76624}.s3{fill:#00a888}
+      .panel{fill:#0b0b0b;stroke:#303030}
+      .key{fill:#13233a;stroke:#338ced}
+    }
+  </style>
+  <rect class="bg" x="0.5" y="0.5" width="959" height="523" rx="12"/>
+  <text x="28" y="38" class="h">排查是怎么一步步收窄的</text>
+  <text x="28" y="60" class="s">每往下一步，都由上一步的实测结果决定。</text>
+  <text x="28" y="82" class="s">现象</text>
+  <rect class="panel" x="28" y="90" width="904" height="58" rx="9"/>
+  <text x="44" y="115" class="b">机器负载长期在 50 到 88 之间（8 核 16 GB）</text>
+  <text x="44" y="135" class="s">机器卡，安全软件一直占着 CPU</text>
+  <path class="arrow" d="M480 153v14m-5 -5l5 5l5 -5"/>
+  <text x="28" y="186" class="s">先分清有几个原因</text>
+  <rect class="panel" x="28" y="194" width="292" height="58" rx="9"/>
+  <text x="44" y="219" class="b">内存超配，在换页</text>
+  <text x="44" y="239" class="s">这次没有处理</text>
+  <rect class="panel" x="334" y="194" width="292" height="58" rx="9"/>
+  <text x="350" y="219" class="b">安全软件常驻 1.5 到 4 个核</text>
+  <text x="350" y="239" class="s">不能关，也不该去改它</text>
+  <rect class="key" x="640" y="194" width="292" height="58" rx="9"/>
+  <text x="656" y="219" class="b">后台每秒起上百个短命进程</text>
+  <text x="656" y="239" class="s">这一条是自己能动的</text>
+  <path class="arrow" d="M480 257v14m-5 -5l5 5l5 -5"/>
+  <text x="28" y="290" class="s">量：安全软件被什么拖起来</text>
+  <rect class="key" x="28" y="298" width="904" height="58" rx="9"/>
+  <text x="44" y="323" class="b">对照实验：每类操作让它多花多少 CPU</text>
+  <text x="44" y="343" class="s">起一个进程 4 到 64 毫秒；打开一次文件约 0.55 毫秒。之后只做一件事：数进程、减进程。</text>
+  <path class="arrow" d="M480 361v14m-5 -5l5 5l5 -5"/>
+  <text x="28" y="394" class="s">找：谁在起进程，各改成多少</text>
+  <rect class="panel" x="28" y="402" width="292" height="94" rx="9"/>
+  <text x="44" y="427" class="b">常驻服务的看门脚本</text>
+  <text x="44" y="447" class="s">每 0.5 秒轮询一次</text>
+  <text x="44" y="479" class="n">12 → 1 <tspan class="u">个 / 秒</tspan></text>
+  <rect class="panel" x="334" y="402" width="292" height="94" rx="9"/>
+  <text x="350" y="427" class="b">裸 <tspan class="m">python3</tspan> 走版本管理器的垫片</text>
+  <text x="350" y="447" class="s">钩子每次工具调用都触发</text>
+  <text x="350" y="479" class="n">84 → 1 <tspan class="u">个 / 次</tspan></text>
+  <rect class="panel" x="640" y="402" width="292" height="94" rx="9"/>
+  <text x="656" y="427" class="b">后台应用定时起一个完整 shell</text>
+  <text x="656" y="447" class="s">每 75 或 150 秒一次，读整份 <tspan class="m">.zshrc</tspan></text>
+  <text x="656" y="479" class="n">211 → 5 <tspan class="u">个 / 次</tspan></text>
+</svg>

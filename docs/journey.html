@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>排查历程：开一个 shell 为什么要起 211 个进程</title>
+<style>
+:root {
+  --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s1soft: #84b9f3;
+  --tint: #eef5fd; --hl: #cce3fd; --on-fill: #ffffff;
+  --warn-bg: #fff5e0; --warn-line: #f2a600;
+  --shadow: 0 1px 2px rgba(0,0,0,.04), 0 6px 24px rgba(0,0,0,.05);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+    --grid: #303030; --axis: #474747;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s1soft: #1757ac;
+    --tint: #13233a; --hl: #0f4a96; --on-fill: #ffffff;
+    --warn-bg: #2b2210; --warn-line: #d28e05;
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--plane); color: var(--ink);
+  font: 16px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+}
+code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .88em; }
+code { background: var(--tint); padding: .08em .36em; border-radius: 4px; overflow-wrap: anywhere; }
+a { color: var(--s1); }
+main { max-width: 940px; margin: 0 auto; padding: 0 20px 96px; }
+.num { font-variant-numeric: tabular-nums; }
+.nw { white-space: nowrap; }
+
+/* hero */
+.hero { padding: 72px 0 28px; }
+.eyebrow { margin: 0 0 14px; font-size: 13px; letter-spacing: .08em; color: var(--ink2); }
+h1 { margin: 0; font-size: clamp(32px, 6.2vw, 60px); line-height: 1.16; font-weight: 800; letter-spacing: -.01em; }
+h1 .hl { background: linear-gradient(transparent 62%, var(--hl) 0); padding: 0 .08em; }
+.lede { max-width: 46em; margin: 22px 0 0; font-size: 18px; color: var(--ink); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 34px 0 0; }
+.kpi { background: var(--surface); border: 1px solid var(--grid); border-radius: 14px; padding: 16px 18px 14px; box-shadow: var(--shadow); }
+.kpi .k-lab { font-size: 13px; color: var(--ink2); }
+.kpi .k-num { margin: 2px 0; font-size: 34px; line-height: 1.25; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpi .k-num .to { color: var(--ink2); font-weight: 400; padding: 0 .12em; }
+.kpi .k-note { font-size: 13px; color: var(--ink2); line-height: 1.5; }
+
+/* table of contents */
+.toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 30px 0 0; padding: 0; list-style: none; }
+.toc a { display: block; padding: 4px 12px; border: 1px solid var(--grid); border-radius: 999px; background: var(--surface); color: var(--ink); text-decoration: none; font-size: 13px; }
+.toc a:hover, .toc a:focus-visible { border-color: var(--s1); }
+.toc .no { color: var(--ink2); margin-right: .4em; }
+
+/* sections */
+section { margin-top: 72px; }
+.sec-h { display: flex; align-items: baseline; gap: 14px; margin-bottom: 8px; }
+.sec-h .no { font: 600 14px/1 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink2); }
+h2 { margin: 0; font-size: 26px; line-height: 1.3; font-weight: 750; }
+h3 { margin: 30px 0 8px; font-size: 17px; font-weight: 700; }
+p { margin: 12px 0; }
+.when { font-size: 13px; color: var(--ink2); margin: 0 0 14px; }
+ul.plain { margin: 10px 0; padding-left: 1.3em; }
+ul.plain li { margin: 4px 0; }
+
+/* figure card */
+.fig { margin: 22px 0; padding: 22px 22px 18px; background: var(--surface); border: 1px solid var(--grid); border-radius: 14px; box-shadow: var(--shadow); }
+.fig-t { margin: 0 0 2px; font-size: 15px; font-weight: 700; }
+.fig-s { margin: 0 0 18px; font-size: 13px; color: var(--ink2); line-height: 1.55; }
+.fig-n { margin: 16px 0 0; font-size: 13px; color: var(--ink2); line-height: 1.6; }
+details.data { margin-top: 14px; font-size: 13px; }
+details.data summary { cursor: pointer; color: var(--ink2); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { padding: 7px 10px; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; }
+th { font-weight: 600; color: var(--ink2); font-size: 13px; }
+td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tbl-wrap { overflow-x: auto; }
+
+/* timeline */
+.tl { display: grid; gap: 12px; }
+.tl { --name-w: 190px; }
+.tl-row { display: grid; grid-template-columns: var(--name-w) 1fr; gap: 14px; align-items: center; }
+.tl-name { font-size: 14px; line-height: 1.4; }
+.tl-name .no { color: var(--ink2); font-family: ui-monospace, Menlo, monospace; margin-right: .5em; }
+.tl-track { position: relative; height: 24px; background: linear-gradient(var(--grid), var(--grid)) center / 100% 1px no-repeat; }
+.tl-track::before, .tl-track::after { content: ""; position: absolute; top: -6px; bottom: -6px; width: 1px; background: var(--axis); }
+.tl-track::before { left: 2.5%; } .tl-track::after { left: 62.5%; }
+.tl-bar { position: absolute; top: 5px; height: 14px; border-radius: 4px; background: var(--s1soft); cursor: default; }
+.tl-bar.main { background: var(--s1); }
+.tl-axis { position: relative; height: 20px; margin-left: calc(var(--name-w) + 14px); font-size: 12px; color: var(--ink2); }
+.tl-axis span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 14px; padding: 0; list-style: none; font-size: 13px; color: var(--ink2); }
+.legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.stages { margin: 18px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.stages li { display: grid; grid-template-columns: 2.2em 1fr; gap: 4px; font-size: 14.5px; line-height: 1.6; }
+.stages .no { font-family: ui-monospace, Menlo, monospace; color: var(--ink2); }
+.stages .t { color: var(--ink2); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* flow */
+.flow { display: grid; gap: 0; }
+.flow-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.flow-row.one { grid-template-columns: 1fr; }
+.node { border: 1px solid var(--grid); border-radius: 10px; padding: 12px 14px; background: var(--plane); font-size: 14px; line-height: 1.55; }
+.node b { display: block; font-size: 14.5px; }
+.node .big { display: block; margin-top: 6px; font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.node .big .to { color: var(--ink2); font-weight: 400; padding: 0 .1em; }
+.node .sm { color: var(--ink2); font-size: 13px; }
+.node.key { border-color: var(--s1); background: var(--tint); }
+.arrow { text-align: center; color: var(--ink2); font-size: 18px; line-height: 30px; height: 30px; }
+.flow-lab { margin: 0 0 6px; font-size: 12px; letter-spacing: .06em; color: var(--ink2); }
+
+/* bars */
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.bars li { display: grid; grid-template-columns: minmax(110px, 36%) 1fr; gap: 12px; align-items: center; }
+.bars .lab { font-size: 13.5px; text-align: right; line-height: 1.35; overflow-wrap: anywhere; }
+.bars .track { display: flex; align-items: center; gap: 8px; min-width: 0; border-left: 1px solid var(--axis); padding: 1px 0; }
+.bars .bar { flex: 0 0 auto; width: calc((100% - 78px) * var(--v)); min-width: 3px; height: 14px; background: var(--s1); border-radius: 0 4px 4px 0; }
+.bars .val { font-size: 13px; color: var(--ink2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bars .pair { display: grid; gap: 2px; border-left: 1px solid var(--axis); padding: 1px 0; min-width: 0; }
+.bars .pair .track { border-left: 0; padding: 0; }
+.bars .bar.b2 { background: var(--s2); }
+.bars .lab small { display: block; color: var(--ink2); font-size: 12px; }
+
+/* waffle */
+.waffle { display: grid; grid-template-columns: repeat(auto-fill, 13px); gap: 2px; }
+.waffle i { width: 13px; height: 13px; border-radius: 3px; display: block; }
+.c1 { background: var(--s1); } .c2 { background: var(--s2); } .c3 { background: var(--s3); }
+
+/* two paths */
+.paths { display: grid; gap: 14px; }
+.path { display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center; border: 1px solid var(--grid); border-radius: 10px; padding: 14px 16px; background: var(--plane); }
+.path.key { border-color: var(--s1); background: var(--tint); }
+.chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
+.chain .step { padding: 4px 10px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); }
+.chain .sep { color: var(--ink2); }
+.path .res { text-align: right; white-space: nowrap; }
+.path .res b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.path .res span { font-size: 13px; color: var(--ink2); }
+.path-lab { font-size: 13px; color: var(--ink2); margin: 0 0 8px; }
+
+/* cards */
+.cards.two { grid-template-columns: 1fr 1fr; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin: 14px 0; }
+.card { background: var(--surface); border: 1px solid var(--grid); border-radius: 12px; padding: 14px 16px; font-size: 14.5px; line-height: 1.65; }
+.card .tag { display: inline-block; font: 600 12px/1.6 ui-monospace, Menlo, monospace; color: var(--ink2); margin-bottom: 2px; }
+.card b.t { display: block; margin-bottom: 4px; font-size: 15px; }
+.card .lesson { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--grid); font-size: 13.5px; }
+.note { margin: 18px 0; padding: 12px 16px; border-left: 3px solid var(--s1); background: var(--tint); border-radius: 0 8px 8px 0; font-size: 15px; }
+.note.warn { border-left-color: var(--warn-line); background: var(--warn-bg); }
+
+/* routine + pipeline */
+.steps { counter-reset: s; display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; padding: 0; list-style: none; }
+.steps li { counter-increment: s; display: flex; align-items: center; gap: 8px; padding: 7px 12px 7px 8px; background: var(--surface); border: 1px solid var(--grid); border-radius: 999px; font-size: 14px; }
+.steps li::before { content: counter(s); display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--s1); color: var(--on-fill); font: 700 12px/1 ui-monospace, Menlo, monospace; }
+.pipe { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.pipe .node b .n { color: var(--ink2); font-weight: 600; margin-right: .35em; }
+.pipe .node .big { font-size: 20px; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; margin: 6px 0 0; }
+.chip { text-align: center; padding: 8px 12px; border: 1px solid var(--grid); border-radius: 10px; background: var(--plane); min-width: 84px; }
+.chip b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.chip span { font-size: 12px; color: var(--ink2); line-height: 1.4; display: block; }
+.chips .sep { color: var(--ink2); padding: 0 2px; }
+.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+
+footer { margin-top: 80px; padding-top: 20px; border-top: 1px solid var(--grid); font-size: 13px; color: var(--ink2); line-height: 1.7; }
+#tip { position: fixed; z-index: 10; pointer-events: none; max-width: 280px; padding: 6px 10px; border-radius: 8px; background: var(--ink); color: var(--surface); font-size: 12.5px; line-height: 1.5; opacity: 0; transition: opacity .08s; }
+[data-tip] { outline-offset: 2px; }
+
+@media (max-width: 640px) {
+  .hero { padding-top: 44px; }
+  .fig { padding: 16px 14px 14px; }
+  .tl-row { grid-template-columns: 1fr; gap: 4px; }
+  .tl-axis { margin-left: 0; }
+  .tl-axis span.first { transform: none; }
+  .flow-row { grid-template-columns: 1fr; gap: 8px; }
+  .bars li { grid-template-columns: 1fr; gap: 3px; }
+  .bars .lab { text-align: left; }
+  .path { grid-template-columns: 1fr; }
+  .pipe { grid-template-columns: 1fr 1fr; }
+  .cards.two { grid-template-columns: 1fr; }
+  .path .res { text-align: left; }
+}
+@media print { body { background: #fff; } .fig, .kpi, .card { box-shadow: none; break-inside: avoid; } #tip { display: none; } }
+</style>
+</head>
+<body>
+<main>
+
+<header class="hero">
+  <p class="eyebrow">会话复盘 · 2026-12-08 深夜 至 12-10 中午</p>
+  <h1>开一个 shell，<br>为什么要起 <span class="hl num">211</span> 个进程</h1>
+  <p class="lede">起因是前端 worktree 开得太多，装依赖时公司统一安装的安全软件跟着扫描，机器变慢。顺着「安全软件到底在忙什么」往下查，发现它最吃力的不是写文件，而是检查每一个新起的进程。而这台机器上，调一次 <code>python3</code>、触发一次钩子、后台应用每隔一两分钟起的一个 shell，都会连带起几十到两百个进程。逐项降下来之后，又把这套查法做成了给别人用的工具。</p>
+
+  <div class="kpis">
+    <div class="kpi"><div class="k-lab">应用在后台起一个 shell</div><div class="k-num">211<span class="to">→</span>5</div><div class="k-note">个进程。终端窗口里是 <span class="nw">211 → 11</span></div></div>
+    <div class="kpi"><div class="k-lab">调一次 <span class="mono">python3</span></div><div class="k-num">84<span class="to">→</span>1</div><div class="k-note">个进程。耗时 <span class="nw">432 → 34 毫秒</span></div></div>
+    <div class="kpi"><div class="k-lab">一个插件钩子每触发一次</div><div class="k-num">127<span class="to">→</span>4</div><div class="k-note">个进程。每次工具调用都会触发</div></div>
+    <div class="kpi"><div class="k-lab">一个看门脚本每秒</div><div class="k-num">12<span class="to">→</span>1</div><div class="k-note">个进程。轮询间隔 <span class="nw">0.5 → 2 秒</span></div></div>
+  </div>
+
+  <ul class="toc">
+    <li><a href="#s0"><span class="no">00</span>全程一览</a></li>
+    <li><a href="#s1"><span class="no">01</span>起因</a></li>
+    <li><a href="#s2"><span class="no">02</span>负载为什么高</a></li>
+    <li><a href="#s3"><span class="no">03</span>什么操作最贵</a></li>
+    <li><a href="#s4"><span class="no">04</span>python3 的垫片</a></li>
+    <li><a href="#s5"><span class="no">05</span>谁在后台起进程</a></li>
+    <li><a href="#s6"><span class="no">06</span>211 个落到哪几行</a></li>
+    <li><a href="#s7"><span class="no">07</span>逐项改</a></li>
+    <li><a href="#s8"><span class="no">08</span>说错过的话</a></li>
+    <li><a href="#s9"><span class="no">09</span>固化成工具</a></li>
+    <li><a href="#s10"><span class="no">10</span>还没解决的</a></li>
+  </ul>
+</header>
+
+<!-- ============================================================ 00 -->
+<section id="s0">
+  <div class="sec-h"><span class="no">00</span><h2>全程一览</h2></div>
+  <p>整个会话跨了两夜，分四段。真正的「排查」是第二段，不到五个小时；前面一段是它的起因，后面两段是把结论变成别人也能用的东西。</p>
+
+  <div class="fig">
+    <p class="fig-t">图 1　四个阶段的起止时间</p>
+    <p class="fig-s">本地时间，取自对话里消息的时间，④ 的两端是约数。条的长度是起止时间，中间有过夜和等待，不等于实际干活的时长。</p>
+    <ul class="legend"><li><i style="background:var(--s1)"></i>排查本身</li><li><i style="background:var(--s1soft)"></i>起因和后续</li></ul>
+    <div class="tl" role="img" aria-label="四个阶段的时间线：12 月 8 日 23:27 到 9 日 17:36 做 wt-deps；9 日 19:26 到 10 日 00:23 排查负载；10 日 00:23 到 07:36 做成工具并公开；10 日约 07:40 到约 11:40 第二轮审阅和重构">
+      <div class="tl-row"><div class="tl-name"><span class="no">①</span>起因：worktree 的依赖</div><div class="tl-track"><div class="tl-bar" style="left:1.1%;width:45.4%" tabindex="0" data-tip="12-08 23:27 → 12-09 17:36　设计、实现、实测 wt-deps，加 npm 和 pnpm 支持，做三仓库对照"></div></div></div>
+      <div class="tl-row"><div class="tl-name"><span class="no">②</span>排查负载和进程开销</div><div class="tl-track"><div class="tl-bar main" style="left:51.1%;width:12.4%" tabindex="0" data-tip="12-09 19:26 → 12-10 00:23　负载三个原因 → 对照实验 → python3 垫片 → 后台 shell → 逐行归因 → 改配置"></div></div></div>
+      <div class="tl-row"><div class="tl-name"><span class="no">③</span>做成工具并公开</div><div class="tl-track"><div class="tl-bar" style="left:63.5%;width:18%" tabindex="0" data-tip="12-10 00:23 → 07:36　spawn-audit：skill + 命令行 + 报告，第一轮对抗审阅，装到本机，建仓库并公开"></div></div></div>
+      <div class="tl-row"><div class="tl-name"><span class="no">④</span>第二轮审阅和重构</div><div class="tl-track"><div class="tl-bar" style="left:82.1%;width:9.6%" tabindex="0" data-tip="12-10 约 07:40 → 约 11:40　两个审阅 agent、三个实现任务、独立验收、修复波，合入并推送"></div></div></div>
+      <div class="tl-axis" aria-hidden="true"><span class="first" style="left:2.5%">12-09 00:00</span><span style="left:32.5%">12:00</span><span style="left:62.5%">12-10 00:00</span><span style="left:92.5%">12:00</span></div>
+    </div>
+    <ol class="stages">
+      <li><span class="no">①</span><div><span class="t">12-08 23:27 → 12-09 17:36</span><br>worktree 太多，每个都装一份 <code>node_modules</code>。做了 wt-deps：让新 worktree 的依赖目录软链到已装好的那一份。</div></li>
+      <li><span class="no">②</span><div><span class="t">12-09 19:26 → 12-10 00:23</span><br>「负载为什么一直很高，安全软件在干什么」。从三个原因查到每类操作的成本，再查到三处不停起进程的地方，逐项改掉。</div></li>
+      <li><span class="no">③</span><div><span class="t">12-10 00:23 → 07:36</span><br>把查法做成工具 spawn-audit，经过第一轮对抗审阅后装到本机，建仓库并公开。</div></li>
+      <li><span class="no">④</span><div><span class="t">12-10 约 07:40 → 约 11:40</span><br>派独立 agent 对公开的仓库再做一轮对抗审阅和重构，验收通过后合入。</div></li>
+    </ol>
+  </div>
+
+  <div class="fig">
+    <p class="fig-t">图 2　排查是怎么一步步收窄的</p>
+    <p class="fig-s">每往下一步，都是上一步的实测结果决定的，不是事先计划好的。</p>
+    <div class="flow">
+      <p class="flow-lab">现象</p>
+      <div class="flow-row one"><div class="node"><b>负载长期在 50 到 88 之间（8 核 16 GB 的 Mac）</b><span class="sm">机器卡，安全软件一直占着 CPU</span></div></div>
+      <div class="arrow" aria-hidden="true">↓</div>
+      <p class="flow-lab">先分清有几个原因</p>
+      <div class="flow-row">
+        <div class="node"><b>内存超配，在换页</b><span class="sm">这次的改动没有针对它</span></div>
+        <div class="node"><b>安全软件常驻 1.5 到 4 个核</b><span class="sm">不能关，也不该去改它</span></div>
+        <div class="node key"><b>后台每秒起上百个短命进程</b><span class="sm">这一条是自己能动的</span></div>
+      </div>
+      <div class="arrow" aria-hidden="true">↓</div>
+      <p class="flow-lab">量：安全软件被什么拖起来</p>
+      <div class="flow-row one"><div class="node key"><b>对照实验：每类操作让它多花多少 CPU</b><span class="sm">起一个进程 4 到 64 毫秒；打开一次文件约 0.55 毫秒。于是后面只做一件事：数进程、减进程。</span></div></div>
+      <div class="arrow" aria-hidden="true">↓</div>
+      <p class="flow-lab">找：谁在起进程，各改成多少</p>
+      <div class="flow-row">
+        <div class="node"><b>常驻服务的看门脚本</b><span class="sm">0.5 秒轮询一次，每轮起几个进程</span><span class="big">12<span class="to">→</span>1 <span class="sm">个/秒</span></span></div>
+        <div class="node"><b>裸 <span class="mono">python3</span> 走版本管理器的垫片</b><span class="sm">钩子每次工具调用都触发</span><span class="big">84<span class="to">→</span>1 <span class="sm">个/次</span></span></div>
+        <div class="node"><b>菜单栏应用定时起一个完整 shell</b><span class="sm">每 75 或 150 秒一次，读整份 <span class="mono">.zshrc</span></span><span class="big">211<span class="to">→</span>5 <span class="sm">个/次</span></span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ 01 -->
+<section id="s1">
+  <div class="sec-h"><span class="no">01</span><h2>起因：worktree 和 node_modules</h2></div>
+  <p class="when">12-08 23:27 起</p>
+  <p>最初的问题是：用 Claude Code 并行开发，每条线一个 git worktree，每个 worktree 都装一份依赖。一次安装写入几万到十几万个小文件，占盘，也让安全软件跟着扫。</p>
+  <p>选的做法是「浅镜像」：新 worktree 的 <code>node_modules</code> 是真实目录，里面每一项软链到同一仓库里已经装好的那一份。只改代码、跑类型检查的 worktree 用不着自己的一份依赖。做成了工具 <a href="https://github.com/amosbaby/wt-deps">wt-deps</a>，后来加了 npm 和 pnpm 支持。</p>
+
+  <div class="fig">
+    <p class="fig-t">表 1　新开一个 worktree：用镜像和直接安装的差别</p>
+    <p class="fig-s">一个 1086 个包的 bun monorepo，5 轮的中位数，包管理器的缓存是热的。</p>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>指标</th><th class="r">用镜像</th><th class="r">直接安装</th></tr></thead>
+      <tbody>
+        <tr><td><code>node_modules</code> 里的条目数</td><td class="r">133</td><td class="r">72,628</td></tr>
+        <tr><td>装好依赖</td><td class="r">0.21 秒</td><td class="r">1.62 秒</td></tr>
+        <tr><td>删除 worktree</td><td class="r">0.84 秒</td><td class="r">15.0 秒</td></tr>
+        <tr><td>卷的可用空间实际减少</td><td class="r">0.1 MB</td><td class="r">28 MB</td></tr>
+      </tbody>
+    </table></div>
+    <p class="fig-n">磁盘省得比想象的少：bun 和 pnpm 在 macOS 上用写时复制放文件，直接安装也只让可用空间少几十 MB。镜像省的主要是时间和条目数量。</p>
+  </div>
+
+  <p>做对照测试时想量「安全软件让安装慢了多少」，量不出来：扫描关不掉，而它空闲时就占着 1.5 到 2.3 个核，波动盖过了信号。这就引出了下一个问题。</p>
+</section>
+
+<!-- ============================================================ 02 -->
+<section id="s2">
+  <div class="sec-h"><span class="no">02</span><h2>负载为什么一直高</h2></div>
+  <p class="when">12-09 19:26 → 20:10</p>
+  <p>先看的是整机：负载在 50 到 88 之间。分出三个原因，其中只有第三个是自己能动的。</p>
+  <div class="cards">
+    <div class="card"><span class="tag">原因 1</span><b class="t">内存超配，在换页</b>16 GB 上同时跑的东西太多。这次的改动没有针对它。</div>
+    <div class="card"><span class="tag">原因 2</span><b class="t">安全软件常驻 1.5 到 4 个核</b>它是公司统一装的，关掉、绕过、加排除项都不在考虑范围内。只做只读观察。</div>
+    <div class="card"><span class="tag">原因 3</span><b class="t">后台每秒起上百个短命进程</b>每个新进程安全软件都要检查一次。来源是自己机器上的脚本和服务。</div>
+  </div>
+  <h3>当场改掉的两处</h3>
+  <ul class="plain">
+    <li>一个常驻服务的看门脚本：0.5 秒轮询一次，每秒起约 12 个进程。改成 2 秒一轮、只在需要时才查进程，降到每秒约 1 个。代价是它的动作最多晚 2 秒。</li>
+    <li>同一个服务的定时巡检：每 30 秒一次，一次要跑几百次 <code>git</code>。改成 5 分钟一次。</li>
+  </ul>
+  <p>这两处改完，「谁还在起进程」和「起一个进程到底多贵」仍然不清楚，所以接着做了下面的实验。</p>
+</section>
+
+<!-- ============================================================ 03 -->
+<section id="s3">
+  <div class="sec-h"><span class="no">03</span><h2>什么操作最贵</h2></div>
+  <p class="when">12-09 20:32 起</p>
+  <p>做法是对照实验：轮流做「空闲 → 连续做某个操作 → 空闲」，每段同样长，看安全软件的 CPU 时间在操作段比空闲段多出多少，再除以操作次数。</p>
+
+  <div class="fig">
+    <p class="fig-t">图 3　起一个进程，安全软件多花多少 CPU</p>
+    <p class="fig-s">毫秒 / 次。解释器越重越贵。</p>
+    <ul class="bars">
+      <li><span class="lab">带几个标准库 import 的 python</span><span class="track"><span class="bar" style="--v:1" tabindex="0" data-tip="带几个标准库 import 的 python：每次约 64 毫秒"></span><span class="val">64</span></span></li>
+      <li><span class="lab"><span class="mono">python3 -c pass</span></span><span class="track"><span class="bar" style="--v:.578" tabindex="0" data-tip="python3 -c pass：每次约 37 毫秒"></span><span class="val">37</span></span></li>
+      <li><span class="lab"><span class="mono">node -e 0</span></span><span class="track"><span class="bar" style="--v:.25" tabindex="0" data-tip="node -e 0：每次约 16 毫秒"></span><span class="val">16</span></span></li>
+      <li><span class="lab"><span class="mono">#!/usr/bin/env bash</span> 的脚本</span><span class="track"><span class="bar" style="--v:.234" tabindex="0" data-tip="用 env 找 bash 的脚本：每次约 15 毫秒"></span><span class="val">15</span></span></li>
+      <li><span class="lab"><span class="mono">git rev-parse</span></span><span class="track"><span class="bar" style="--v:.219" tabindex="0" data-tip="git rev-parse：每次约 14 毫秒"></span><span class="val">14</span></span></li>
+      <li><span class="lab"><span class="mono">bun -e 0</span></span><span class="track"><span class="bar" style="--v:.188" tabindex="0" data-tip="bun -e 0：每次约 12 毫秒"></span><span class="val">12</span></span></li>
+      <li><span class="lab"><span class="mono">bash -c :</span></span><span class="track"><span class="bar" style="--v:.078" tabindex="0" data-tip="bash -c :：每次约 5 毫秒"></span><span class="val">5</span></span></li>
+      <li><span class="lab"><span class="mono">/usr/bin/true</span></span><span class="track"><span class="bar" style="--v:.0625" tabindex="0" data-tip="/usr/bin/true：每次约 4 毫秒"></span><span class="val">4</span></span></li>
+    </ul>
+    <details class="data"><summary>文件操作的成本（毫秒 / 次）</summary>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>操作</th><th class="r">毫秒</th></tr></thead>
+        <tbody>
+          <tr><td>mmap 读一个没扫过的文件</td><td class="r">约 4</td></tr>
+          <tr><td>新建并写入</td><td class="r">0.9</td></tr>
+          <tr><td>追加（开-写-关）</td><td class="r">0.8</td></tr>
+          <tr><td>打开一次文件（读，同一个文件反复开也算）</td><td class="r">约 0.55</td></tr>
+          <tr><td>改名</td><td class="r">0.5</td></tr>
+          <tr><td>连本机 TCP</td><td class="r">0.4</td></tr>
+          <tr><td>删除</td><td class="r">0.25</td></tr>
+          <tr><td>stat、列目录、在已打开的文件里读写、chmod、管道、ps</td><td class="r">基本不花</td></tr>
+        </tbody>
+      </table></div>
+    </details>
+  </div>
+
+  <div class="note"><b>结论：起一个进程比打开一次文件贵一个数量级以上。</b>最便宜的进程（4 毫秒）也抵得上打开 7 次文件。后面的工作全部围绕「数进程、减进程」。</div>
+</section>
+
+<!-- ============================================================ 04 -->
+<section id="s4">
+  <div class="sec-h"><span class="no">04</span><h2>python3 的垫片</h2></div>
+  <p class="when">12-09 21:28 → 22:59</p>
+  <p>日常最频繁的是 <code>python3</code>。在 PATH 上最先命中的不是解释器，而是版本管理器（pyenv）的「垫片」：一个 bash 脚本，被调用时先算出该用哪个版本，再去运行真程序。算的过程本身要起很多进程。</p>
+
+  <div class="fig">
+    <p class="fig-t">图 4　同一条 <span class="mono">python3</span> 命令的两条路</p>
+    <p class="fig-s">进程数和耗时都是在这台机器上实测的。</p>
+    <div class="paths">
+      <div>
+        <p class="path-lab">改前：经垫片</p>
+        <div class="path"><div class="chain"><span class="step mono">python3</span><span class="sep">→</span><span class="step">垫片脚本</span><span class="sep">→</span><span class="step mono">pyenv exec</span><span class="sep">→</span><span class="step">一串小工具算版本</span><span class="sep">→</span><span class="step">解释器</span></div><div class="res"><b>约 84 个进程</b><span>432 毫秒，安全软件多花约 390 毫秒</span></div></div>
+      </div>
+      <div>
+        <p class="path-lab">改后：PATH 里在垫片前面放一个「快速入口」</p>
+        <div class="path key"><div class="chain"><span class="step mono">python3</span><span class="sep">→</span><span class="step">快速入口（只用 bash 内建命令选版本）</span><span class="sep">→</span><span class="step">解释器</span></div><div class="res"><b>1 个进程</b><span>34 毫秒</span></div></div>
+      </div>
+    </div>
+    <p class="fig-n">快速入口按 pyenv 自己的规则选版本；遇到任何不寻常的情况（版本是 <span class="mono">system</span>、指定了多个版本、<span class="mono">-m pip</span>、版本没装……）就交回真垫片。用 65 个用例逐例对照两者的退出码和输出，全部一致。</p>
+  </div>
+
+  <p>受影响最大的是 Claude Code 的钩子：每次工具调用都会触发，钩子里写裸 <code>python3</code> 就是每次 84 个以上。自己登记的钩子直接把解释器改成绝对路径；组织下发的插件钩子不能改，所以才需要快速入口。</p>
+
+  <h3>这一段走的四个弯路</h3>
+  <div class="cards two">
+    <div class="card"><span class="tag">弯路 1</span><b class="t">猜错了实际调用的名字</b>装好快速入口后预测插件钩子会降到个位数，重启后实测仍是每次约 127 个。原因：插件按 <span class="mono">python3.13 → 3.12 → …</span> 的顺序找解释器，用的是 <span class="mono">python3.12</span> 这个名字，快速入口当时只接了 <span class="mono">python3</span>。补上带版本号的名字后是 4 个。<span class="lesson">先确认实际调用的是哪个名字、解析到哪个文件，再预测效果。</span></div>
+    <div class="card"><span class="tag">弯路 2</span><b class="t">改了 PATH 却看不到效果</b>桌面应用在启动时抓一次环境，之后它起的会话都用那一份。<span class="lesson">改 PATH 只对之后启动的程序生效，要重启应用。</span></div>
+    <div class="card"><span class="tag">弯路 3</span><b class="t">从 agent 会话里重启应用，把会话的环境带了过去</b>新应用继承了 agent 会话的全部环境变量。<span class="lesson">用只含必要变量的干净环境启动，再按变量名比较新旧进程的环境。</span></div>
+    <div class="card"><span class="tag">弯路 4</span><b class="t">不同启动方拼出来的 PATH 不一样</b>那个菜单栏应用给会话拼的 PATH 把系统目录放在最前面，在那里裸 <span class="mono">python3</span> 解析到的根本不是 pyenv 的。<span class="lesson">每个使用场景单独确认解析结果，不拿终端里的结果代替。</span></div>
+  </div>
+</section>
+
+<!-- ============================================================ 05 -->
+<section id="s5">
+  <div class="sec-h"><span class="no">05</span><h2>谁在后台不停起进程</h2></div>
+  <p class="when">12-09 23:33</p>
+  <p>没做任何事时，在后台持续盯新进程，按父进程归类。结果：一个常驻的菜单栏应用每隔 75 或 150 秒用 <code>zsh -ilc '一行命令'</code> 跑一次（9 分半里 5 次），目的是借用户的登录 shell 环境执行命令。每跑一次，就把 <code>.zshrc</code> 完整走一遍。</p>
+  <div class="note warn">第一次数出来是每次 <b>155</b> 个进程，少算了：跟踪是从半路开始的。从头跟是 <b>209 到 211</b> 个。计数前要先记下已有进程的基线，从第一刻跟起。</div>
+  <p>按这个频率推算（不是实测），改前每小时约 6700 个进程，改后约 160 个。</p>
+  <p>应用不归自己管，但它起的 shell 读的是自己的 <code>.zshrc</code>。所以下一步是把 211 个进程落到配置文件的具体行上。</p>
+  <p>顺带确认了一件事：Claude Code 的 Bash 工具起的是登录但非交互的 shell，不读 <code>.zshrc</code>。<code>.zshrc</code> 的成本由新开的终端和会起 <code>zsh -i</code> 的程序承担。</p>
+</section>
+
+<!-- ============================================================ 06 -->
+<section id="s6">
+  <div class="sec-h"><span class="no">06</span><h2>211 个进程落到哪几行</h2></div>
+  <p class="when">12-09 23:33 → 23:51</p>
+  <p>怎么量的：</p>
+  <ul class="plain">
+    <li>让 zsh 在启动时逐行报告「现在执行到哪个启动文件的哪一行」。</li>
+    <li>同时用系统接口轮询这个 shell 的所有子孙进程（不需要 root），把每个进程记到它出现时所在的那一行上。</li>
+    <li>轮询会漏掉寿命极短的进程，所以总数另用进程号的涨幅来算，并报告轮询看到了其中多少。</li>
+    <li>跟踪输出里有展开后的变量值，可能含密钥，所以只在内存里解析，不写盘、不打印。</li>
+  </ul>
+
+  <div class="fig">
+    <p class="fig-t">图 5　一次 shell 启动的 211 个进程</p>
+    <p class="fig-s">一格是一个进程，按它来自配置文件的哪一行上色。</p>
+    <ul class="legend">
+      <li><i class="c1"></i>加载 nvm 的那一行　<b class="num">177</b></li>
+      <li><i class="c2"></i><span class="mono">eval "$(pyenv init …)"</span>　<b class="num">21</b></li>
+      <li><i class="c3"></i>其余 10 处　<b class="num">13</b></li>
+    </ul>
+    <div class="waffle" id="waffle" role="img" aria-label="211 个格子：177 个来自加载 nvm 的那一行，21 个来自 pyenv init，13 个来自其余 10 处"></div>
+    <details class="data"><summary>逐项数据</summary>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>来源</th><th class="r">进程数</th></tr></thead>
+        <tbody>
+          <tr><td>加载 nvm 的那一行</td><td class="r">177</td></tr>
+          <tr><td><code>eval "$(pyenv init - --no-rehash)"</code>（bash 15、readlink 3、ps、mkdir、sort 各 1）</td><td class="r">21</td></tr>
+          <tr><td>starship 初始化</td><td class="r">2</td></tr>
+          <tr><td>语法高亮插件（shell 自己分出的子 shell）</td><td class="r">2</td></tr>
+          <tr><td><code>fzf --zsh</code></td><td class="r">2</td></tr>
+          <tr><td>compinit（shell 自己分出的子 shell）</td><td class="r">1</td></tr>
+          <tr><td>zoxide 初始化</td><td class="r">1</td></tr>
+          <tr><td><code>fnm env</code></td><td class="r">1</td></tr>
+          <tr><td><code>$(cat 文件)</code>（<code>cat</code> 被别名成了更重的工具）</td><td class="r">1</td></tr>
+          <tr><td>从钥匙串读一个密钥</td><td class="r">1</td></tr>
+          <tr><td><code>/etc/zprofile</code> 里的 path_helper</td><td class="r">1</td></tr>
+          <tr><td><code>/etc/zshrc</code> 里的 locale</td><td class="r">1</td></tr>
+          <tr><th>合计</th><th class="r">211</th></tr>
+        </tbody>
+      </table></div>
+    </details>
+  </div>
+
+  <div class="note"><b>177 个是白花的。</b>加载 <code>nvm.sh</code> 时默认会自动切到默认版本，而这台机器 nvm 下一个 node 版本都没装，默认别名指向一个不存在的版本，node 实际由另一个版本管理器提供。这 177 个进程什么也没换来。</div>
+</section>
+
+<!-- ============================================================ 07 -->
+<section id="s7">
+  <div class="sec-h"><span class="no">07</span><h2>逐项改，每一步都验证</h2></div>
+  <p class="when">12-09 23:51 起，过了零点改完</p>
+
+  <div class="fig">
+    <p class="fig-t">图 6　每改一步，开一个 shell 还要起多少进程</p>
+    <p class="fig-s">个 / 次。34、13、5 都在那个菜单栏应用的真实 shell 上确认过。</p>
+    <ul class="legend"><li><i class="c1"></i>应用起的 shell（没有终端）</li><li><i class="c2"></i>终端窗口里的 shell</li></ul>
+    <ul class="bars">
+      <li><span class="lab">改前</span><span class="pair">
+        <span class="track"><span class="bar" style="--v:1" tabindex="0" data-tip="改前 · 应用起的 shell：211 个"></span><span class="val">211</span></span>
+        <span class="track"><span class="bar b2" style="--v:1" tabindex="0" data-tip="改前 · 终端里的 shell：211 个"></span><span class="val">211</span></span></span></li>
+      <li><span class="lab">加载 nvm 的那行加 <span class="mono">--no-use</span></span><span class="pair">
+        <span class="track"><span class="bar" style="--v:.161" tabindex="0" data-tip="nvm 加 --no-use · 应用起的 shell：34 个"></span><span class="val">34</span></span>
+        <span class="track"><span class="bar b2" style="--v:.161" tabindex="0" data-tip="nvm 加 --no-use · 终端里的 shell：34 个"></span><span class="val">34</span></span></span></li>
+      <li><span class="lab"><span class="mono">pyenv init</span> 换成它输出的固定代码</span><span class="pair">
+        <span class="track"><span class="bar" style="--v:.0616" tabindex="0" data-tip="pyenv init 换成固定代码 · 应用起的 shell：13 个"></span><span class="val">13</span></span>
+        <span class="track"><span class="bar b2" style="--v:.0616" tabindex="0" data-tip="pyenv init 换成固定代码 · 终端里的 shell：13 个"></span><span class="val">13</span></span></span></li>
+      <li><span class="lab">没终端时跳过提示符类插件；缓存 zoxide 的初始化；<span class="mono">$(cat 文件)</span> 换成 <span class="mono">$(&lt;文件)</span></span><span class="pair">
+        <span class="track"><span class="bar" style="--v:.0237" tabindex="0" data-tip="最后一步 · 应用起的 shell：5 个"></span><span class="val">5</span></span>
+        <span class="track"><span class="bar b2" style="--v:.0521" tabindex="0" data-tip="最后一步 · 终端里的 shell：11 个（提示符、语法高亮、按键绑定在终端里照常加载）"></span><span class="val">11</span></span></span></li>
+    </ul>
+    <p class="fig-n">最后一步两条线分开：提示符、语法高亮、按键绑定只在有终端时才有用，应用起的 shell 跳过它们，终端里照常加载。</p>
+  </div>
+
+  <h3>每次改动的固定动作</h3>
+  <ol class="steps">
+    <li>备份成带日期的文件</li>
+    <li>只看、只改需要的那几行</li>
+    <li><span class="mono">zsh -n</span> 查语法</li>
+    <li>比较改前改后的最终状态</li>
+    <li>重新数进程</li>
+    <li>在真实使用方上再确认</li>
+  </ol>
+  <p>第 4 步的做法：把「完整登录 shell 启动后的最终状态」在改前、改后各取一份逐项比。比的是 PATH、变量名、变量值的摘要（在 shell 里算好哈希，值不出 shell）、别名、函数、选项、按键绑定、提示符、补全等。有终端和没终端两种方式都比。先拿同一份配置自己和自己比一遍，确认比较器本身不报假差异，再比新旧。</p>
+
+  <h3>剩下的 5 个为什么不动</h3>
+  <ul class="plain">
+    <li>path_helper、locale：在 <code>/etc</code> 下的系统文件里。</li>
+    <li>compinit：内部分出一次子 shell，不启动新程序；去掉要连带跳过一批补全。</li>
+    <li><code>fnm env</code>：要给每个 shell 建自己的目录，必须每个 shell 跑一次。</li>
+    <li>从钥匙串读密钥：密钥不能缓存到磁盘。</li>
+  </ul>
+</section>
+
+<!-- ============================================================ 08 -->
+<section id="s8">
+  <div class="sec-h"><span class="no">08</span><h2>说错过的话</h2></div>
+  <p>排查中有三处是先说错、后更正的。共同点：把预测当成了实测。</p>
+  <div class="cards">
+    <div class="card"><span class="tag">更正 1</span><b class="t">「装好快速入口，插件钩子会降到个位数」</b>重启后实测仍是约 127 个。要等补上 <span class="mono">python3.12</span> 这类名字才降到 4 个。</div>
+    <div class="card"><span class="tag">更正 2</span><b class="t">「菜单栏应用每次起 155 个进程」</b>少算了，跟踪从半路开始。从头跟是 209 到 211 个。</div>
+    <div class="card"><span class="tag">更正 3</span><b class="t">改配置时写的一行注释</b>把另一个工具在文件里的位置写错了。注释也要对照文件核实。</div>
+  </div>
+</section>
+
+<!-- ============================================================ 09 -->
+<section id="s9">
+  <div class="sec-h"><span class="no">09</span><h2>固化成工具，再让别的 agent 来挑错</h2></div>
+  <p class="when">12-10 00:23 → 约 11:40</p>
+  <p>要求是：把这次排查里有用的流程做成团队其他人能用的、有引导的工具，并且要有好看的报告。做出来的是 <a href="https://github.com/amosbaby/spawn-audit">spawn-audit</a>。</p>
+  <div class="parts">
+    <div class="card"><span class="tag">SKILL.md</span><b class="t">7 步引导</b>体检 → 选一项 → 备份、改、查语法、比较、再体检 → 垫片和钩子 → 重启生效 → 收尾。agent 照着带人走。</div>
+    <div class="card"><span class="tag">命令行</span><b class="t">8 个子命令</b><span class="mono">doctor / shell / compare / shims / hooks / watch / lines / report</span>。只用标准库，只读，不执行钩子。</div>
+    <div class="card"><span class="tag">报告</span><b class="t">单文件离线 HTML</b>每一行起了多少进程、原因是什么、有没有现成的改法，改前改后排成时间线。</div>
+  </div>
+
+  <h3>两轮对抗审阅</h3>
+  <p>工具是自己写的，所以每一轮都派没参与编写的 agent 来找问题，修完再由另一个 agent 验收。</p>
+  <div class="fig">
+    <p class="fig-t">图 7　第二轮：从审阅到合入</p>
+    <p class="fig-s">每一步是不同的 agent，前一步的产出是后一步的输入。两个审阅同时进行。</p>
+    <div class="pipe">
+      <div class="node"><b><span class="n">①</span>正确性审阅</b><span class="big">17 条</span><span class="sm">1 严重、6 重要、10 次要，多数带复现脚本</span></div>
+      <div class="node"><b><span class="n">①</span>结构审阅</b><span class="big">12 项</span><span class="sm">该做的去重和整理</span></div>
+      <div class="node"><b><span class="n">②</span>三个实现任务</b><span class="big">32 个提交</span><span class="sm">先写测试，一项一个提交</span></div>
+      <div class="node key"><b><span class="n">③</span>独立验收</b><span class="big">新发现 9 个</span><span class="sm">原 17 条里 15 条通过或已按裁定写进文档，2 条部分通过。结论：修完 3 条再合入</span></div>
+      <div class="node"><b><span class="n">④</span>修复波</b><span class="big">10 项</span><span class="sm">必须修的 3 条、顺手修的 5 条、追加的 2 条</span></div>
+      <div class="node"><b><span class="n">⑤</span>合入并推送</b><span class="big">42 个提交</span><span class="sm">复现脚本重跑不再复现，测试全过</span></div>
+    </div>
+    <p class="fig-t" style="margin-top:22px">测试数量的变化</p>
+    <div class="chips">
+      <div class="chip"><b>222</b><span>第一轮审阅修完</span></div><span class="sep">→</span>
+      <div class="chip"><b>218</b><span>公开前删掉 4 个<br>只在本机有意义的</span></div><span class="sep">→</span>
+      <div class="chip"><b>276</b><span>第二轮三个任务</span></div><span class="sep">→</span>
+      <div class="chip"><b>293</b><span>验收后的修复波</span></div>
+    </div>
+  </div>
+
+  <p>两轮审阅各自改掉的最要紧的问题：</p>
+  <ul class="plain">
+    <li><b>第一轮</b>：逐行跟踪原来的做法，输出里带着展开后的变量值，换成了不产生这些值的做法；<code>compare</code> 只输出名字和摘要；钩子只静态推断，不执行；量不完就明说没量完；遮盖改成白名单式。</li>
+    <li><b>第二轮</b>：只给配置文件自己的行出改法（别的启动文件里的行，<code>compare</code> 验证不了）；<code>compare</code> 多比了几类状态，结论只说「比过的项一致」；独立验收又查出一个会把真实差异报成「一致」的漏洞，修掉后才合入。</li>
+  </ul>
+</section>
+
+<!-- ============================================================ 10 -->
+<section id="s10">
+  <div class="sec-h"><span class="no">10</span><h2>还没解决的</h2></div>
+  <ul class="plain">
+    <li>安全软件常驻的 1.7 到 2.3 个核里，约 1.1 个核和能数到的事件（起进程、开文件等）对不上。要看清来源需要 root 权限，没有做。</li>
+    <li>改完之后安全软件的常驻 CPU 降了多少，没量。进程数降了是实测的，「机器因此快了多少」没有数字。</li>
+    <li>内存超配换页这个原因没有处理。</li>
+    <li>每小时 6700 → 160 个进程是按频率推算的，不是实测。</li>
+    <li>加载 nvm 那一行在整体里是 177 个，单独拿出来量是 159 个，差别没有细查。</li>
+    <li>spawn-audit 只在这一台机器（Apple 芯片、zsh 5.9、pyenv）上实测过，没在别人的机器上走过；遮盖对「写成普通单词的口令」无能为力，钩子里认不出解释器的不下结论。</li>
+  </ul>
+  <div class="note"><b>能带走的几条：</b>起进程比文件操作贵得多；版本管理器的垫片每次调用要起几十个进程；<code>eval "$(X init)"</code> 这类写法每次开 shell 都要起进程；改 PATH 要重启应用；预测之后一定要实测。具体的 211、177、84 这些数只属于这台机器。</div>
+</section>
+
+<footer>
+  数据来源：这次会话的记录、当时写下的实测笔记、spawn-audit 仓库里的案例记录（<code>references/casebook.md</code>）。时间为本地时间。<br>
+  已去掉机器名、用户名，以及安全软件和内部工具的名字。生成于 2026-12-10。
+</footer>
+</main>
+
+<div id="tip" role="tooltip"></div>
+<script>
+(function () {
+  // waffle: one cell per process
+  var groups = [["c1", 177, "加载 nvm 的那一行"], ["c2", 21, "pyenv init"], ["c3", 13, "其余 10 处"]];
+  var w = document.getElementById("waffle");
+  groups.forEach(function (g) {
+    for (var n = 0; n < g[1]; n++) {
+      var c = document.createElement("i");
+      c.className = g[0];
+      c.setAttribute("data-tip", g[2] + "：" + g[1] + " 个，占 " + Math.round(g[1] / 211 * 100) + "%");
+      w.appendChild(c);
+    }
+  });
+  // hover / focus tooltip
+  var tip = document.getElementById("tip");
+  function show(el, x, y) {
+    tip.textContent = el.getAttribute("data-tip");
+    tip.style.opacity = "1";
+    var r = tip.getBoundingClientRect();
+    var left = Math.min(Math.max(8, x + 12), window.innerWidth - r.width - 8);
+    var top = y - r.height - 10;
+    if (top < 8) top = y + 16;
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+  }
+  function hide() { tip.style.opacity = "0"; }
+  document.addEventListener("mousemove", function (e) {
+    var el = e.target.closest && e.target.closest("[data-tip]");
+    if (el) show(el, e.clientX, e.clientY); else hide();
+  });
+  document.addEventListener("focusin", function (e) {
+    var el = e.target.closest && e.target.closest("[data-tip]");
+    if (el) { var r = el.getBoundingClientRect(); show(el, r.left + Math.min(r.width, 40), r.top); }
+  });
+  document.addEventListener("focusout", hide);
+  window.addEventListener("scroll", hide, { passive: true });
+})();
+</script>
+</body>
+</html>
