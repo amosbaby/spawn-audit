@@ -59,6 +59,9 @@ EXCLUDED = {
     "TTYIDLE": "seconds since the terminal was last used",
     "sysparams": "holds the pid of the shell",
     "zsh_scheduled_events": "absolute time at which each `sched` event runs",
+    # set by compinit only when it loads an existing dump instead of rebuilding it: of two starts one after the other
+    # (no dump yet, or one made stale by a new completion file) one rebuilds and the other loads
+    "_comp_assocs": "completion helper compinit sets only when it loads the dump instead of rebuilding it",
     # tools that give every shell their own random name or directory
     "STARSHIP_SESSION_KEY": "random key starship picks for every shell",
     "FNM_MULTISHELL_PATH": "per-shell directory fnm creates, named with the pid and a timestamp",

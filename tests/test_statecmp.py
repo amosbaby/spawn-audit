@@ -433,5 +433,22 @@ class StateCompareKindsTest(unittest.TestCase):
         self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
 
 
+    def test_a_file_with_compinit_is_identical_to_itself_with_and_without_a_dump(self):
+        # compinit rebuilds the completion dump when it is missing or stale, and loads it otherwise: of two shells
+        # started one after the other, one rebuilds and the other loads, and the two must still look the same
+        os.mkdir(os.path.join(self.home, ".zfunc"))
+        rc = self.rc("comp.zsh", "fpath=($HOME/.zfunc $fpath)\nautoload -Uz compinit && compinit\n")
+        self.assertEqual([n for n in os.listdir(self.home) if n.startswith(".zcompdump")], [])
+        result = statecmp.compare(rc, rc)  # no dump yet: the first start builds it, the next loads it
+        self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
+        self.assertTrue([n for n in os.listdir(self.home) if n.startswith(".zcompdump")])
+        result = statecmp.compare(rc, rc)  # the dump is there: every start loads it
+        self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
+        with open(os.path.join(self.home, ".zfunc", "_sa_synth"), "w") as fh:
+            fh.write("#compdef sa-synth\n_sa_synth() {}\n")
+        result = statecmp.compare(rc, rc)  # fpath gained a completion file: the dump is stale
+        self.assertEqual(result["exit_code"], 0, statecmp.render_text(result))
+
+
 if __name__ == "__main__":
     unittest.main()
