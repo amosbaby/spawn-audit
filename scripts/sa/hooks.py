@@ -298,17 +298,24 @@ class Reader:
         return p if os.path.isfile(p) else None
 
     # -- files
-    def read_file(self, path, depth, default_shell="sh", named=True):
-        """What running this file starts. named: the file was written as a path (in the hook or a script it runs),
-        so it is the hook's script; a program found by name on PATH is only looked into."""
+    def _read_script(self, path, depth):
+        """The first MAX_SCRIPT_BYTES of a file, or None (and the answer becomes uncertain) when it is not to be read:
+        a secret file, too deep, unreadable."""
         if _secret(path) or depth > MAX_DEPTH:
             self.uncertain = True
             return None
         try:
             with open(path, "rb") as fh:
-                raw = fh.read(MAX_SCRIPT_BYTES)
+                return fh.read(MAX_SCRIPT_BYTES)
         except OSError:
             self.uncertain = True
+            return None
+
+    def read_file(self, path, depth, default_shell="sh", named=True):
+        """What running this file starts. named: the file was written as a path (in the hook or a script it runs),
+        so it is the hook's script; a program found by name on PATH is only looked into."""
+        raw = self._read_script(path, depth)
+        if raw is None:
             return None
         binary = not raw.startswith(b"#!") and (
             b"\0" in raw[:1024] or raw[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xce\xfa\xed\xfe"))
@@ -340,14 +347,8 @@ class Reader:
 
     def read_body(self, path, depth, shell):
         """A file run as `bash FILE`: read with that shell whatever its #! line says."""
-        if _secret(path) or depth > MAX_DEPTH:
-            self.uncertain = True
-            return None
-        try:
-            with open(path, "rb") as fh:
-                raw = fh.read(MAX_SCRIPT_BYTES)
-        except OSError:
-            self.uncertain = True
+        raw = self._read_script(path, depth)
+        if raw is None:
             return None
         if self.script is None:
             self.script = path
@@ -720,7 +721,6 @@ def collect(home_dir=None, cwd=None, path_list=None, roots=None):
         info = shims.login_info()
         path_list = info["path"]
         roots = info["roots"] if roots is None else roots
-    plist = path_list
     user = _load_keys(os.path.join(h, ".claude", "settings.json"))
     project = shims.is_project(h, cwd)  # cwd is ~ or above it: no project
     proj = _load_keys(os.path.join(cwd, ".claude", "settings.json")) if project else {}
@@ -732,14 +732,14 @@ def collect(home_dir=None, cwd=None, path_list=None, roots=None):
     for name, d in _plugin_dirs(h, cwd, enabled):
         sources.append(("plugin:" + name, _load_keys(os.path.join(d, "hooks", "hooks.json"), ("hooks",)).get("hooks"), d))
 
-    env = shims.clean_env(":".join(plist))
+    env = shims.clean_env(":".join(path_list))
     env["HOME"] = h
-    trusted = shims.trusted_dirs(h, plist, roots)
+    trusted = shims.trusted_dirs(h, path_list, roots)
     untrusted = shims.untrusted_roots(h, cwd) + [d for _, _, d in sources if d]
     rows, keys, cost = [], set(), {}
     for source, hooks, plugin_root in sources:
         for event, matcher, command in _iter_hooks(hooks):
-            script, interp, where = parse_command(command, h, plugin_root, cwd, plist)
+            script, interp, where = parse_command(command, h, plugin_root, cwd, path_list)
             digest = hashlib.sha256(command.encode("utf-8", "replace")).hexdigest()[:16]
             key = (event, matcher, source, digest)
             if key in keys:  # the same command listed twice (e.g. one per `if` condition): one row
