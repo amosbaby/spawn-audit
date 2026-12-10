@@ -5,9 +5,11 @@ import importlib.util
 import os
 import pwd
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -287,6 +289,33 @@ class CheckLoginShellTest(unittest.TestCase):
             self.check.login_path()
         self.assertIs(seen.get("start_new_session"), True)
         self.assertEqual(seen.get("cwd"), self.home)
+
+    def test_a_login_shell_that_does_not_finish_leaves_none_of_its_children_running(self):
+        pids = os.path.join(self.home, "pids")
+        with open(os.path.join(self.home, ".zshrc"), "w") as fh:
+            fh.write("/bin/sleep 61 &\nprint -r -- $! $$ >> %s\nwait\n" % pids)  # a child, and the shell waits for it
+        def alive(pid):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            return True
+        recorded = []
+
+        def cleanup():
+            for pid in recorded:
+                if alive(pid):
+                    os.kill(pid, signal.SIGKILL)
+        self.addCleanup(cleanup)
+        with mock.patch.dict(os.environ, {"HOME": self.home}):
+            self.check.login_path(timeout=1.0)  # times out: the shell is still waiting
+        with open(pids) as fh:
+            recorded.extend(int(x) for x in fh.read().split())
+        self.assertEqual(len(recorded), 2)
+        deadline = time.monotonic() + 3.0
+        while any(alive(p) for p in recorded) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual([p for p in recorded if alive(p)], [])
 
 
 class LivePyenvFastTest(unittest.TestCase):

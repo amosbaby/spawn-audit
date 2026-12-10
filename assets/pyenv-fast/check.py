@@ -14,6 +14,7 @@ import os
 import re
 import select
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -67,11 +68,11 @@ def login_path(timeout=60.0):
                 buf += chunk
     finally:
         proc.stdout.close()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
+        try:  # the shell and whatever it started share the session's process group: all of it goes, not only the shell
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        proc.wait()
     out = buf.decode("utf-8", "replace")
     if begin in out and end in out:
         return out.split(begin, 1)[1].split(end, 1)[0]
