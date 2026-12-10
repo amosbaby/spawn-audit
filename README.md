@@ -18,9 +18,11 @@ spawn-audit 把这套流程做成了工具：数清楚每种操作起多少个�
 /usr/bin/python3 scripts/spawn_audit.py doctor --out ~/spawn-audit-out --label 改前
 ```
 
-它会真的起 shell、调垫片来数进程，在终端里打印结果，并写出 `~/spawn-audit-out/snapshot-<时间>.json` 和 `~/spawn-audit-out/report.html`。`--out` 建议固定用同一个目录：目录里的所有快照会按时间排成一条时间线。`~` 不要加引号，否则会建出一个名叫 `~` 的目录。
+它会真的起 shell、调垫片来数进程，在终端里打印结果，并写出 `~/spawn-audit-out/snapshot-<时间>.json` 和 `~/spawn-audit-out/report.html`，写完后用系统默认浏览器自动打开报告（不想打开就加 `--no-open`，或设环境变量 `SPAWN_AUDIT_NO_OPEN=1`；打开失败只在终端提示一行，不影响退出码）。`--out` 建议固定用同一个目录：目录里的所有快照会按时间排成一条时间线。`~` 不要加引号，否则会建出一个名叫 `~` 的目录。
 
 **2. 看报告**
+
+报告会自动在浏览器里打开；用了 `--no-open` 或没打开，就自己打开 `~/spawn-audit-out/report.html`：
 
 ```sh
 open ~/spawn-audit-out/report.html
@@ -54,13 +56,13 @@ zsh -n ~/.zshrc                                                      # 语法检
 
 | 命令 | 做什么 |
 |---|---|
-| `doctor [--out DIR] [--label TEXT] [--watch-secs N]` | 全套：数 shell、垫片、钩子，存快照，重写报告，打印下一步。`--out` 默认 `./spawn-audit-out` |
+| `doctor [--out DIR] [--label TEXT] [--watch-secs N] [--no-open]` | 全套：数 shell、垫片、钩子，存快照，重写报告并用默认浏览器打开，打印下一步。`--out` 默认 `./spawn-audit-out`；`--no-open` 或 `SPAWN_AUDIT_NO_OPEN=1` 不打开 |
 | `shell [--rc FILE] [--label TEXT] [--json FILE]` | 只数开一个 shell 带出的进程，并归到配置文件的行；`--rc` 改测另一份配置 |
 | `compare OLD_RC [NEW_RC]` | 两份配置启动后的最终状态逐项对比，`NEW_RC` 默认 `~/.zshrc`。比的有 PATH、变量（导出的和没导出的）、别名、函数、选项、按键、行编辑器部件、钩子函数、提示符、fpath、补全、umask 和当前目录、`ulimit -a`、`zstyle`、`trap`。只列哪一项变了（变量、别名、函数、按键绑定、提示符、trap 都不显示内容），PATH 和 fpath 列目录。退出码 0 只表示这些项一致，没比的项（启动耗时、后台进程、整张命令哈希表和定时事件表——所以配置里显式写的 `hash 名字=路径`、`sched` 看不到——、zsh 每次都变的参数等）输出里会列出 |
 | `shims [--json FILE]` | `python3` 这类命令经垫片调一次的开销，和直接调解释器对比 |
 | `hooks [--json FILE]` | Claude Code 钩子（每次工具调用等时刻自动运行的命令）会不会经过垫片；只读配置，不执行钩子，也不执行钩子里点名的文件 |
 | `watch --secs N [--root PID] [--json FILE]` | 观察 N 秒，看后台哪些程序在起进程、有没有反复起 shell |
-| `report A.json [B.json ...] -o report.html [--title T]` | 把几份快照按给出的顺序排成时间线 |
+| `report A.json [B.json ...] -o report.html [--title T] [--no-open]` | 把几份快照按给出的顺序排成时间线，写完用默认浏览器打开（`--no-open` 或 `SPAWN_AUDIT_NO_OPEN=1` 不打开） |
 | `lines FILE 首行 [末行]` | 看 zsh 启动文件（或它的备份、`.zsh` / `.sh` 文件）的几行，值、字面量和长串会被遮成 `…`；一次最多 80 行。密钥类文件按文件名直接拒绝 |
 
 退出码：0 正常；`compare` 的 1、2 见上表；3 对应模块没装；4 测量没做完（含结果写不出去）；64 参数错误（含 `report -o` 写不了）；130 被 Ctrl-C 中断；143 / 129 被 SIGTERM / SIGHUP 终止（128 加信号号，清理和 Ctrl-C 一样）。每个子命令都有 `--help`。

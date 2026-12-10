@@ -16,6 +16,7 @@ import importlib
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 
@@ -29,6 +30,8 @@ from sa import catalog, mask, schema, secretfiles  # noqa: E402
 EXIT_OK, EXIT_NOT_INSTALLED, EXIT_FAILED, EXIT_USAGE, EXIT_INTERRUPTED = 0, 3, 4, 64, 130
 HOME = os.path.expanduser("~")
 DEFAULT_OUT = "./spawn-audit-out"
+OPEN = "/usr/bin/open"  # macOS only; always the absolute path
+NO_OPEN_ENV = "SPAWN_AUDIT_NO_OPEN"  # set to anything but "" or "0": do not open the report (tests, CI, unattended runs)
 
 # module -> (functions it must provide, what the step is called in the output)
 MODULES = {
@@ -143,6 +146,30 @@ def write_snapshot(path, snap):
             err("  - " + p)
     write_file(path, json.dumps(snap, ensure_ascii=False, indent=1) + "\n")
     return problems
+
+
+def open_report(path):
+    """Open the report in the default browser with macOS `open`, which returns once the request is handed over (the
+    browser is not waited for). None when that worked, otherwise a one-line reason. The one place that starts the
+    browser: a test swaps this function out."""
+    try:
+        done = subprocess.run([OPEN, os.path.abspath(path)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=15)
+    except Exception as e:  # noqa: BLE001 - no open, no permission, a timeout: all just "could not open"
+        return failure_text(e)
+    return None if done.returncode == 0 else f"open 退出码 {done.returncode}"
+
+
+def show_report(path, no_open):
+    """After a report was written: open it in the browser, unless --no-open or SPAWN_AUDIT_NO_OPEN says not to. A browser
+    that cannot be opened never changes the exit code: one line on stderr with the path, so the user can open it."""
+    if no_open or os.environ.get(NO_OPEN_ENV, "") not in ("", "0"):
+        return
+    why = open_report(path)
+    if why is None:
+        print("已用默认浏览器打开报告。")
+    else:
+        err(f"没能自动打开报告（{why}），请自己用浏览器打开：{short(path)}")
 
 
 # ---------------------------------------------------------------- commands
@@ -291,6 +318,7 @@ def cmd_report(args):
         err(str(e))
         return EXIT_USAGE
     print(f"报告已写入 {short(args.output)}（{len(snaps)} 份快照，按给出的顺序排成时间线）")
+    show_report(args.output, args.no_open)
     return EXIT_OK
 
 
@@ -553,6 +581,7 @@ def cmd_doctor(args):
         print(f"这次的数据：{short(snap_path)}")
     if report_path:
         print(f"报告：{short(report_path)}")
+        show_report(report_path, args.no_open)
     if skipped:
         print("跳过了：" + "；".join(skipped) + ("。出错的那几部分没有结论，不等于没问题。" if failed else ""))
     print()
@@ -593,6 +622,9 @@ def non_negative_int(text):
     return value
 
 
+NO_OPEN_HELP = f"写完报告后不用默认浏览器打开它（环境变量 {NO_OPEN_ENV}=1 也一样）"
+
+
 def build_parser():
     p = Parser(prog="spawn_audit.py", description="找出哪些配置让这台 Mac 频繁启动新进程（每个新进程安全软件都要检查一次），并验证改前改后行为一致。",
                epilog="退出码：0 正常；compare 另有 1 = 只有没有终端的 shell 不同、2 = 终端窗口里也不同；"
@@ -630,6 +662,7 @@ def build_parser():
     s.add_argument("--out", metavar="DIR", default=DEFAULT_OUT, help=f"快照和报告放在哪个目录（默认 {DEFAULT_OUT}）")
     s.add_argument("--label", metavar="TEXT", help="这次测量的名字（比如「改前」「改后」）")
     s.add_argument("--watch-secs", type=non_negative_int, default=0, metavar="N", help="顺便观察后台 N 秒（默认 0 = 不看）")
+    s.add_argument("--no-open", action="store_true", help=NO_OPEN_HELP)
     s.set_defaults(func=cmd_doctor)
 
     s = sub.add_parser("lines", help="看配置文件的某几行（赋值的值和长串会被遮住，不会显示密钥）")
@@ -642,6 +675,7 @@ def build_parser():
     s.add_argument("snapshots", metavar="A.json", nargs="+", help="快照文件")
     s.add_argument("-o", dest="output", metavar="report.html", required=True, help="输出的 HTML 文件")
     s.add_argument("--title", metavar="T", help="报告标题")
+    s.add_argument("--no-open", action="store_true", help=NO_OPEN_HELP)
     s.set_defaults(func=cmd_report)
     return p
 

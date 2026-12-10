@@ -33,9 +33,12 @@ def section():
         return json.load(fh)
 
 
-def run(*argv):
+def run(*argv, env=None):
+    """The command line in this process. SPAWN_AUDIT_NO_OPEN=1 is always set, so no test that reaches doctor or report
+    starts a browser; `env` is what a test of the opening itself changes on top of that."""
     out, errs = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(errs):
+    with mock.patch.dict(os.environ, {spawn_audit.NO_OPEN_ENV: "1", **(env or {})}), \
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(errs):
         try:
             code = spawn_audit.main(list(argv))
         except SystemExit as e:
@@ -551,11 +554,151 @@ class CliTest(unittest.TestCase):
             self.assertEqual(run("report", os.path.join(self.tmp, "missing.json"), "-o", out_html)[0], 4)
 
 
+class OpenReportTest(unittest.TestCase):
+    """doctor and report open the report they wrote in the default browser. Nothing here starts a browser: the opening
+    function is replaced, or the subprocess it calls is."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="sa-open-test-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        patch = mock.patch.object(shellstart, "machine_info", return_value=dict(MACHINE))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.snap = os.path.join(self.tmp, "a.json")
+        with open(self.snap, "w", encoding="utf-8") as fh:
+            json.dump({"schema": 1, "tool_version": "0", "created_at": "x", "label": "一", "machine": MACHINE}, fh)
+        self.html = os.path.join(self.tmp, "r.html")
+
+    def report(self, *extra, env=None, snap=None):
+        with mock.patch.dict(sys.modules, {"sa.report": FakeReport}), \
+                mock.patch.object(spawn_audit, "open_report", return_value=None) as opened:
+            result = run("report", snap or self.snap, "-o", self.html, *extra, env=env)
+        return opened, result
+
+    def doctor(self, *extra, env=None):
+        out_dir = os.path.join(self.tmp, "doc")
+        with mock.patch.object(shellstart, "collect", return_value=section()), missing("shims", "hooks"), \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}), \
+                mock.patch.object(spawn_audit, "open_report", return_value=None) as opened:
+            result = run("doctor", "--out", out_dir, "--label", "现在", *extra, env=env)
+        return opened, result, out_dir
+
+    def test_report_opens_the_file_it_wrote(self):
+        opened, (code, out, errs) = self.report(env={spawn_audit.NO_OPEN_ENV: ""})
+        self.assertEqual(code, 0, errs)
+        opened.assert_called_once_with(self.html)
+        self.assertIn("已用默认浏览器打开报告", out)
+        self.assertIn("报告已写入", out)
+
+    def test_doctor_opens_the_report_it_wrote(self):
+        opened, (code, out, errs), out_dir = self.doctor(env={spawn_audit.NO_OPEN_ENV: ""})
+        self.assertEqual(code, 0, out + errs)
+        opened.assert_called_once_with(os.path.join(out_dir, "report.html"))
+        self.assertIn("已用默认浏览器打开报告", out)
+        self.assertIn("报告：", out)
+
+    def test_no_open_flag_opens_nothing_and_still_prints_the_path(self):
+        opened, (code, out, _) = self.report("--no-open", env={spawn_audit.NO_OPEN_ENV: ""})
+        self.assertEqual(code, 0)
+        opened.assert_not_called()
+        self.assertIn("报告已写入", out)
+        self.assertNotIn("浏览器", out)
+        opened, (code, out, _), _ = self.doctor("--no-open", env={spawn_audit.NO_OPEN_ENV: ""})
+        self.assertEqual(code, 0)
+        opened.assert_not_called()
+        self.assertIn("报告：", out)
+        self.assertNotIn("已用默认浏览器", out)
+
+    def test_environment_variable_opens_nothing(self):
+        for value in ("1", "true"):
+            with self.subTest(value=value):
+                opened, (code, out, _) = self.report(env={spawn_audit.NO_OPEN_ENV: value})
+                self.assertEqual(code, 0)
+                opened.assert_not_called()
+                self.assertIn("报告已写入", out)
+                opened, (code, out, _), _ = self.doctor(env={spawn_audit.NO_OPEN_ENV: value})
+                self.assertEqual(code, 0)
+                opened.assert_not_called()
+                self.assertIn("报告：", out)
+        opened, (code, _, _) = self.report(env={spawn_audit.NO_OPEN_ENV: "0"})  # "0" is not a request to keep it shut
+        opened.assert_called_once_with(self.html)
+
+    def test_nothing_is_opened_when_no_report_was_written(self):
+        # report: a snapshot that cannot be read, -o that is a directory, a report module that is missing or broken
+        opened, (code, _, _) = self.report(env={spawn_audit.NO_OPEN_ENV: ""}, snap=os.path.join(self.tmp, "none.json"))
+        self.assertEqual(code, 4)
+        opened.assert_not_called()
+        with mock.patch.object(spawn_audit, "open_report") as opened:
+            self.assertEqual(run("report", self.snap, "-o", self.tmp, env={spawn_audit.NO_OPEN_ENV: ""})[0], 64)
+            with missing("report"):
+                self.assertEqual(run("report", self.snap, "-o", self.html, env={spawn_audit.NO_OPEN_ENV: ""})[0], 3)
+        opened.assert_not_called()
+        # doctor: the report module is missing or broken, or the snapshot could not be written
+        out_dir = os.path.join(self.tmp, "doc2")
+        boom = spawn_audit.OutputError(os.path.join(out_dir, "snapshot-x.json"), "No space left on device")
+        for name, gone in (("missing", missing("report")), ("write-failed", mock.patch.object(spawn_audit, "write_snapshot", side_effect=boom))):
+            with self.subTest(case=name), mock.patch.object(shellstart, "collect", return_value=section()), \
+                    missing("shims", "hooks"), gone, mock.patch.object(spawn_audit, "open_report") as opened:
+                run("doctor", "--out", out_dir, env={spawn_audit.NO_OPEN_ENV: ""})
+            opened.assert_not_called()
+        with mock.patch.object(shellstart, "collect", return_value=section()), missing("shims", "hooks"), \
+                mock.patch.object(spawn_audit, "open_report") as opened, \
+                mock.patch.object(FakeReport, "render", side_effect=ValueError("boom")), \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            run("doctor", "--out", out_dir, env={spawn_audit.NO_OPEN_ENV: ""})
+        opened.assert_not_called()
+
+    def test_a_failed_opening_does_not_change_the_exit_code(self):
+        env = {spawn_audit.NO_OPEN_ENV: ""}
+        with mock.patch.dict(sys.modules, {"sa.report": FakeReport}), \
+                mock.patch.object(spawn_audit, "open_report", return_value="open 退出码 1"):
+            code, out, errs = run("report", self.snap, "-o", self.html, env=env)
+        self.assertEqual(code, 0)
+        self.assertIn("没能自动打开报告", errs)
+        self.assertIn("open 退出码 1", errs)
+        self.assertIn(os.path.basename(self.html), errs)
+        self.assertEqual(len(errs.strip().splitlines()), 1)
+        self.assertNotIn("已用默认浏览器", out)
+        failing = mock.patch.object(spawn_audit, "open_report", return_value="OSError: no open")
+        with mock.patch.object(shellstart, "collect", return_value=section()), missing("shims", "hooks"), failing, \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            code, out, errs = run("doctor", "--out", os.path.join(self.tmp, "d3"), "--label", "现在", env=env)
+        with mock.patch.object(shellstart, "collect", return_value=section()), missing("shims", "hooks"), \
+                mock.patch.object(spawn_audit, "open_report", return_value=None), \
+                mock.patch.dict(sys.modules, {"sa.report": FakeReport}):
+            same, _, _ = run("doctor", "--out", os.path.join(self.tmp, "d4"), "--label", "现在", env=env)
+        self.assertEqual(code, same)
+        self.assertIn("没能自动打开报告", errs)
+        self.assertNotIn("已用默认浏览器", out)
+
+    def test_open_report_runs_open_with_the_absolute_path_and_reports_failures(self):
+        rel = os.path.relpath(self.html)
+        with mock.patch.object(spawn_audit.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as called:
+            self.assertIsNone(spawn_audit.open_report(rel))
+        self.assertEqual(called.call_args[0][0], ["/usr/bin/open", os.path.abspath(rel)])
+        self.assertNotIn("shell", called.call_args[1])
+        with mock.patch.object(spawn_audit.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
+            self.assertIn("退出码 1", spawn_audit.open_report(self.html))
+        for error in (FileNotFoundError(2, "No such file or directory"), subprocess.TimeoutExpired("open", 15)):
+            with self.subTest(error=type(error).__name__), mock.patch.object(spawn_audit.subprocess, "run", side_effect=error):
+                self.assertIn(type(error).__name__, spawn_audit.open_report(self.html))
+
+    def test_show_report_through_the_real_function_with_a_fake_subprocess(self):
+        err_out = io.StringIO()
+        with mock.patch.dict(os.environ, {spawn_audit.NO_OPEN_ENV: ""}), \
+                mock.patch.object(spawn_audit.subprocess, "run", side_effect=FileNotFoundError(2, "No such file")), \
+                contextlib.redirect_stderr(err_out):
+            spawn_audit.show_report(self.html, False)
+        self.assertIn("没能自动打开报告", err_out.getvalue())
+        self.assertIn("r.html", err_out.getvalue())
+
+
 class CliLiveTest(unittest.TestCase):
     """Runs the real command (real shells) on this machine."""
 
     def call(self, *args):
-        return subprocess.run([SCRIPT, *args], capture_output=True, text=True, timeout=600, cwd=ROOT)
+        env = dict(os.environ, **{spawn_audit.NO_OPEN_ENV: "1"})  # no browser, whatever command a test adds
+        return subprocess.run([SCRIPT, *args], capture_output=True, text=True, timeout=600, cwd=ROOT, env=env)
 
     def test_entry_point(self):
         with open(SCRIPT, encoding="utf-8") as fh:
@@ -610,7 +753,7 @@ class SignalCleanupTest(unittest.TestCase):
             return []
 
     def signalled(self, argv, signum):
-        env = dict(os.environ, HOME=self.home, TMPDIR=self.scratch)
+        env = dict(os.environ, HOME=self.home, TMPDIR=self.scratch, **{spawn_audit.NO_OPEN_ENV: "1"})
         child = subprocess.Popen([sys.executable, SCRIPT, *argv], env=env, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.PIPE, universal_newlines=True)
         try:

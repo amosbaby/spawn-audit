@@ -86,8 +86,8 @@ spawn_audit.py compare OLD_RC [NEW_RC]                               # 两份 rc
 spawn_audit.py shims   [--json FILE]
 spawn_audit.py hooks   [--json FILE]
 spawn_audit.py watch   --secs N [--root PID] [--json FILE]
-spawn_audit.py doctor  [--out DIR] [--label TEXT] [--watch-secs N]   # 全套：写 DIR/snapshot-<时间>.json 和 DIR/report.html，打印下一步
-spawn_audit.py report  A.json [B.json ...] -o report.html [--title T]  # 多份快照按给的顺序排成时间线
+spawn_audit.py doctor  [--out DIR] [--label TEXT] [--watch-secs N] [--no-open]   # 全套：写 DIR/snapshot-<时间>.json 和 DIR/report.html，打开报告，打印下一步
+spawn_audit.py report  A.json [B.json ...] -o report.html [--title T] [--no-open]  # 多份快照按给的顺序排成时间线，写完打开
 spawn_audit.py lines   FILE 首行 [末行]                                # 遮盖后看配置文件的几行（一次最多 80 行）
 ```
 
@@ -104,6 +104,11 @@ spawn_audit.py lines   FILE 首行 [末行]                                # 遮
 - 找不到文件、模块出错；测量结果（`--json`、`--out`、`doctor` 的快照）写不出去：一行说明，不打 traceback，路径里的家目录写成 `~`；
   `doctor` 开跑前先确认 `--out` 目录能写，写不了就一项都不测。`report -o` 写不了（指到目录、目录只读）是参数错误，退出 64。
 `lines` 遇到密钥类文件或不是 shell 配置的文件，直接拒绝（64），不打开。
+
+`doctor` 和 `report` 在报告确实写成功之后，用 `/usr/bin/open <报告的绝对路径>` 在系统默认浏览器里打开它（只支持 macOS；不用 `webbrowser`，不等浏览器退出），
+并多打一行「已用默认浏览器打开报告」。`--no-open` 或环境变量 `SPAWN_AUDIT_NO_OPEN=1`（空和 `0` 不算）关掉，关掉时输出照旧、仍然打印报告路径。
+没写出报告（出错、没有可读的快照、模块没装）不打开。打开失败（`open` 不存在、退出码非 0、超时）不改变退出码，只在 stderr 打一行，带报告路径。
+真正起浏览器的只有 `spawn_audit.open_report(path)`，测试把它换掉；测试入口都设了 `SPAWN_AUDIT_NO_OPEN=1`。
 
 `--out` 默认 `./spawn-audit-out`。`doctor` 的 `--watch-secs` 默认 0（不看后台）。某个模块不存在时（只有「这个模块文件不存在」才算），对应子命令提示「未安装」
 并以退出码 3 结束，`doctor` 跳过它继续。
