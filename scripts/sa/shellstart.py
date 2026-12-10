@@ -589,7 +589,11 @@ CRED_COMMAND = re.compile(
 AGENT_COMMAND = re.compile(r"\b(ssh-agent|gpg-agent|keychain|gpg-connect-agent)\b|\bdocker-machine\s+env\b")
 NVM_SOURCE = re.compile(r"(?:^|[\s;&|(])\\?(?:source|\.)\s+.*nvm\.sh")
 PYENV_INIT = re.compile(r"\bpyenv\s+init\b")
-CAT_FILE = re.compile(r"\$\(\s*cat\s+[^|;&()<>`]*\)|`\s*cat\s+[^|;&`]*`")  # $(cat FILE) alone, nothing piped after
+PYENV_INIT_DASH = re.compile(r"\bpyenv\s+init\s+-(?=[\s\"'`);|&]|$)")  # `pyenv init -`: the form pyenv-init-static replaces
+# $(cat FILE): exactly one argument that is not an option and holds no glob or brace list (inside quotes everything is
+# literal, as it is for $(<FILE)); nothing piped or redirected after it. `$(<a b)` would run b as a command.
+_CAT_ARG = (r"""(?!-)(?:"[^"`$]*(?:\$\{?\w+\}?[^"`$]*)*"|'[^']*'|(?:\$\{\w+\}|[^\s"'*?\[\]{}|;&()<>`\\])+)""")
+CAT_FILE = re.compile(r"\$\(\s*cat\s+" + _CAT_ARG + r"\s*\)|`\s*cat\s+" + _CAT_ARG + r"\s*`")
 PROMPT_ONLY = re.compile(
     r"\bstarship\b|oh-my-posh|powerlevel10k|\bp10k\b|zsh-syntax-highlighting|fast-syntax-highlighting"
     r"|zsh-autosuggestions|zsh-history-substring-search|\bfzf\s+--zsh\b|\.fzf\.zsh\b|fzf/shell/(key-bindings|completion)"
@@ -694,6 +698,8 @@ def classify(path, text, procs):
     names = set(procs)
     if is_system_file(path):
         return "system-file"
+    if len(PYENV_INIT.findall(text)) != len(PYENV_INIT_DASH.findall(text)):
+        return None  # `pyenv init --path` and the like print something else than pyenv-init-static replaces: unsure
     cands = candidates(text)
     if not cands:
         return "self-fork" if names == {"zsh"} else None

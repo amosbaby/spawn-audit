@@ -41,7 +41,7 @@
 
 ## pyenv-init-static
 
-**怎么认出来**：`cause` 是 `pyenv-init`，指向 `eval "$(pyenv init …)"` 那一行。进程名主要是 `bash`，还有 `readlink`、`ps`、`mkdir`、`sort` 等（案例：21 个，其中 bash 15 个）。`pyenv init` 每次都要运行 pyenv 这个 bash 程序，只为了打印几行固定的代码。
+**怎么认出来**：`cause` 是 `pyenv-init`，指向 `eval "$(pyenv init …)"` 那一行。进程名主要是 `bash`，还有 `readlink`、`ps`、`mkdir`、`sort` 等（案例：21 个，其中 bash 15 个）。`pyenv init` 每次都要运行 pyenv 这个 bash 程序，只为了打印几行固定的代码。只有 `pyenv init -`（带 `-`）这一种写法会给出这个改法：`pyenv init --path` 打印的是另一段代码，换成 `pyenv init -` 的输出不等价，工具对它不给改法（原因列为「没认出来」）。
 
 **原写法**：
 

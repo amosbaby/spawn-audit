@@ -266,6 +266,26 @@ class ClassifyTest(unittest.TestCase):
         self.check("self-fork", rc, "x=$(some-fast-tool)", zsh=1)
         self.check(None, rc, "some_function_we_do_not_know", git=2)
 
+    def test_a_recipe_is_only_for_the_plain_case_it_is_written_for(self):
+        """read-builtin rewrites `$(cat FILE)` to `$(<FILE)`: one plain file argument. With more arguments, an option or a
+        glob the rewrite is not equivalent (zsh would run the second word as a command). pyenv-init-static replaces the
+        line with the output of `pyenv init -`: `pyenv init --path` (or any other form) prints something else."""
+        rc = "/h/.zshrc"
+        for text in ('export A="$(cat ~/a ~/b)"', 'export A="$(cat -n ~/a)"', 'export A="$(cat ~/a*.txt)"',
+                     'export A="$(cat ~/a?)"', 'export A="$(cat ~/[ab])"', 'export A="$(cat ~/{a,b})"',
+                     'export A="$(cat -)"', 'export A="$(cat)"', "export A=`cat ~/a ~/b`", 'export A="$(cat ~/a 2>/dev/null)"'):
+            self.assertIsNone(shellstart.classify(rc, text, Counter(cat=1)), text)
+            self.assertNotIn("cat-file", [c for c, _ in shellstart.candidates(text)], text)
+        for text in ('export A="$(cat ~/a)"', 'export A="$(cat "$HOME/my file")"', "export A=\"$(cat '$HOME/a*b')\"",
+                     'export A="$(cat ${HOME}/a)"', "export A=`cat ~/a`", 'export A="$( cat   $F )"'):
+            self.check("cat-file", rc, text, cat=1)
+        for text in ('eval "$(pyenv init --path)"', 'eval "$(pyenv init)"', 'eval "$(pyenv init -s)"',
+                     'eval "$(pyenv init --path)"; eval "$(pyenv init -)"'):
+            self.assertIsNone(shellstart.classify(rc, text, Counter(bash=12, readlink=2)), text)
+        for text in ('eval "$(pyenv init -)"', 'eval "$(pyenv init - zsh)"', 'eval "$(pyenv init - --no-rehash)"',
+                     "eval `pyenv init -`"):
+            self.check("pyenv-init", rc, text, bash=12, readlink=2)
+
     def test_output_that_must_not_be_cached(self):
         rc = "/h/.zshrc"
         # credentials: never suggest writing their output to a file
