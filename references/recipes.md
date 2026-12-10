@@ -240,7 +240,7 @@ export PATH="$HOME/.local/pyenv-fast/bin:$PATH"
 
 ## hook-absolute-interpreter
 
-**怎么认出来**：报告的 `hooks` 段里，来源是你自己的 `~/.claude/settings.json`（不是插件），`interpreter` 是 `python3` 这类裸名字，`via_shim` 为真，`est_procs` 几十个。Claude Code 每次调用工具都会触发钩子，所以这里的开销乘的是工具调用次数。注意 `est_procs` 是按登录 shell 的 PATH 推算的，应用里实际的 PATH 可能不同。
+**怎么认出来**：报告的 `hooks` 段里，来源是你自己的 `~/.claude/settings.json`（不是插件，也不是仓库里共享的 `.claude/settings.json`，那是别人维护的文件），`interpreter` 是 `python3` 这类裸名字，`via_shim` 为真，`est_procs` 几十个。Claude Code 每次调用工具都会触发钩子，所以这里的开销乘的是工具调用次数。注意 `est_procs` 是按登录 shell 的 PATH 推算的，应用里实际的 PATH 可能不同。
 
 **原写法**（`~/.claude/settings.json` 的 `hooks` 里）：
 

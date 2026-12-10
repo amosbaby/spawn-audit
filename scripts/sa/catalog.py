@@ -28,7 +28,7 @@ CAUSE_RECIPE = {
     "per-shell-init": None,
     "system-file": None,
     "self-fork": None,
-    "shim": "pyenv-fast",  # hooks.py picks hook-absolute-interpreter instead for hooks the user registered themselves
+    "shim": "pyenv-fast",  # hooks.py picks hook-absolute-interpreter instead for hooks in the user's own ~/.claude/settings.json
 }
 
 # why a row without a recipe is left alone (prompt-only: only when it is already limited to terminals)

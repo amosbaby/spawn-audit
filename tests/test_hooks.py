@@ -139,7 +139,10 @@ class HooksTest(FakeClaude):
         sources = {r["source"] for r in rows}
         self.assertEqual(sources, {"settings", "project", "plugin:req", "plugin:avail"})
         proj = [r for r in rows if r["source"] == "project"][0]
-        self.assertEqual(proj["recipe"], "hook-absolute-interpreter")
+        # a hook in the repository's shared settings is someone else's file, like a plugin's: the fast path, not an edit
+        self.assertTrue(proj["via_shim"])
+        self.assertEqual(proj["recipe"], "pyenv-fast")
+        self.assertEqual(self.by_script(rows, "guard.py", "settings")[0]["recipe"], "hook-absolute-interpreter")  # the user's own file
 
     def test_privacy(self):
         rows = self.collect([self.shimdir])

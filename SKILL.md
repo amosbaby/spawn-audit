@@ -120,7 +120,7 @@ sa doctor --out ~/spawn-audit-out --label 改前
 4. 确认调用方实际用的名字：插件常找 `python3.12` 这类带版本号的名字，不是 `python3`。重跑 `sa hooks`，对应钩子应显示解析到 `~/.local/pyenv-fast/bin/...`、不经过垫片。
 
 **`hook-absolute-interpreter`**（钩子部分里来源是 `settings` 的那条，经垫片）：
-- 只改用户自己 `~/.claude/settings.json` 里相关的那一条。来源是 `plugin:…` 的、组织统一下发的脚本，一律不改，改用 `pyenv-fast`。
+- 只改用户自己 `~/.claude/settings.json` 里相关的那一条。来源是 `plugin:…` 的、组织统一下发的脚本，以及来源是 `project`（仓库里共享的 `.claude/settings.json`）的，一律不改，改用 `pyenv-fast`；工具对这两类也不给 `hook-absolute-interpreter`。
 - 读 `references/recipes.md#hook-absolute-interpreter`，备份 `cp -p ~/.claude/settings.json ~/.claude/settings.json.bak-$(date +%Y%m%d)-hook`。
 - 定位：`/usr/bin/grep -n '<钩子脚本名>' ~/.claude/settings.json | /usr/bin/cut -d: -f1` 只取行号（脚本名来自 `sa hooks` 的输出）。装了哪些版本：`/bin/ls ~/.pyenv/versions`。
 - 说明改法、得到同意后，用 Read 带 `offset`/`limit` 只读那一行（`limit` 1，不读前后的行），再 Edit。那一行里如果还有看起来像密钥的内容，停下，请用户自己改。

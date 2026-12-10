@@ -761,9 +761,10 @@ def collect(home_dir=None, cwd=None, path_list=None, roots=None):
             est = cost[where]["procs"] if where and note is None else None
             if not via:
                 recipe = None
-            elif source in ("settings", "project"):
+            elif source == "settings":  # the user's own ~/.claude/settings.json
                 recipe = "hook-absolute-interpreter"
-            else:  # someone else's script stays as it is; the fast path fixes the name it uses
+            else:  # a plugin's or a repository's shared settings: someone else's file stays as it is; the fast path
+                   # fixes the name it uses
                 recipe = "pyenv-fast" if shims.manager_of(where, h, roots) == "pyenv" else None
             row = {"event": event, "matcher": matcher, "source": source, "script": script,
                    "interpreter": interp, "resolves_to": shims.tilde(where, h), "via_shim": via,
