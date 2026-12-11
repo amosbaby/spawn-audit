@@ -174,7 +174,14 @@ spawn_audit.py lines   FILE 首行 [末行]                                # 遮
     "by_parent": [
       {"name": "SomeMenuBarApp", "count": 640, "top_children": {"zsh": 4, "security": 43},
        "shells": [{"flags": "-ilc", "times": 4, "procs_each": 5, "interval_s": 75}]}
-    ]
+    ],
+    "chains": [
+      {"levels": [{"name": "launchd", "n_pids": 1, "pids": [{"pid": 1, "start": 1796900000.1, "alive": true}]},
+                  {"name": "git", "n_pids": 1, "pids": [{"pid": 4242, "start": 1796950000.5, "alive": false}]},
+                  {"name": "bash", "n_pids": 1, "pids": [{"pid": 4300, "start": 1796950001.2, "alive": false}]}],
+       "count": 3042, "per_sec": 25.3, "first_t": 0.3, "last_t": 119.8, "children": {"sleep": 3042}, "orphan": true}
+    ],
+    "chains_rest": {"kinds": 2, "count": 17}
   }
 }
 ```
@@ -241,6 +248,20 @@ spawn_audit.py lines   FILE 首行 [末行]                                # 遮
   只有交互式的 shell（选项里有 `-i`）才提示「每次都完整执行启动文件」；只带 `-l` 的登录 shell
   （Claude Code 的 Bash 工具就是这样起的）读的是 `~/.zprofile`、`~/.zlogin`，不提示。没带 `-i` 但标准输入是终端的 zsh
   也是交互式的，那是用户自己开的 shell，不在提示范围内。
+- `watch.chains`（可选，旧快照没有，`schema` 版本不变；`report` 缺了就不画这一块）：观察当场记下的「频繁起进程的父进程」的祖先链，
+  按链的形状（各级程序名组成的序列）归并，按 `count` 从大到小，只留前 8 条，其余合并成 `chains_rest: {kinds, count}`（有才写）。
+  - `levels[]` 从最早的祖先（launchd）排到直接起进程的那个；每级 `name`（程序文件名）、`n_pids`（这一级在这种链下出现过多少个不同的进程）、
+    `pids[]`（最多 5 个，每个 `pid`、`start` 启动时间的 epoch 秒或 `null`、可选的 `alive`）。**只记这三样**：不记命令行参数和环境变量。
+    `alive` 是观察结束时核对的（pid 还在、启动时间也对得上才算还在运行，pid 被复用了算已退出）；没核对就不写这个键。
+  - `count` / `per_sec` 是这种链下起的进程数和每秒几个，`first_t` / `last_t` 是第一个和最后一个被看到的时间（从观察开始算的秒数），
+    `children` 是它们的程序名和个数。
+  - 数据来源：`observe()` 每次发现新进程、以及开始时给已有进程建表时，在同一轮里读它的父进程号、名字和启动时间
+    （`proctrack.start_time`，读 libproc，不起子进程，轮询间隔不变），之后用这份记录往上走到 launchd（pid 1）。
+    父进程已经退出，是因为记录里没有它；pid 被复用，是因为记录里那个 pid 的启动时间晚于它的子进程。
+    这两种情况链就停在那里，写 `broken: "exited"` 或 `"reused"`，不往上猜。首次看到时已经挂在 launchd 下、但进程组不是它自己的进程，
+    父进程已经没了，写成 `levels: []` 加 `broken: "exited"`。
+  - `orphan: true`（只在为真时写）：链顶紧挨着 launchd 的是 `sh`、`bash`、`zsh` 等 shell 或 `git`，它们通常不是 launchd 直接启动的，
+    多半是原来的父进程退出后被接管的，输出里说「可能是遗留的孤儿进程」。launchd 自己的任务也可能是 shell 脚本，所以只说「可能」。
 - 缺哪一段就没有那个键（比如只跑了 `shell`）。报告必须能处理任意子集。
 - 路径一律把家目录写成 `~`（`sa.tilde` / `sa.tilde_text`，只有家目录本身和它里面的东西才换，`/Users/bobby` 不算在 `/Users/bob` 里）。
 

@@ -171,6 +171,36 @@ def _watch(errs, s):
             _need(errs, w + ".shells[]", sh, "times", (int,))
             _need(errs, w + ".shells[]", sh, "procs_each", (int,))
             _need(errs, w + ".shells[]", sh, "interval_s", (int, float, type(None)))
+    # added later and optional: a snapshot written before ancestor chains existed has neither key
+    for c in _need(errs, "watch", s, "chains", (list,), optional=True) or []:
+        _watch_chain(errs, c)
+    rest = _need(errs, "watch", s, "chains_rest", (dict,), optional=True)
+    if rest is not None:
+        _need(errs, "watch.chains_rest", rest, "kinds", (int,))
+        _need(errs, "watch.chains_rest", rest, "count", (int,))
+
+
+def _watch_chain(errs, c):
+    """One ancestor chain: process names, pids and start times only. levels run from the top (launchd) down."""
+    w = "watch.chains[]"
+    _need(errs, w, c, "count", (int,))
+    _need(errs, w, c, "per_sec", (int, float))
+    _need(errs, w, c, "first_t", (int, float))
+    _need(errs, w, c, "last_t", (int, float))
+    broken = _need(errs, w, c, "broken", (str,), optional=True)  # written only when the chain stops short
+    if broken is not None and broken not in ("exited", "reused"):
+        errs.append(f"{w}.broken: 只能是 exited 或 reused")
+    _flag(errs, w, c, "orphan")  # written only as true
+    kids = _need(errs, w, c, "children", (dict,))
+    if kids is not None:
+        _counts(errs, w + ".children", kids)
+    for lv in _need(errs, w, c, "levels", (list,)) or []:
+        _need(errs, w + ".levels[]", lv, "name", (str,))
+        _need(errs, w + ".levels[]", lv, "n_pids", (int,))
+        for e in _need(errs, w + ".levels[]", lv, "pids", (list,)) or []:
+            _need(errs, w + ".levels[].pids[]", e, "pid", (int,))
+            _need(errs, w + ".levels[].pids[]", e, "start", (int, float, type(None)))
+            _need(errs, w + ".levels[].pids[]", e, "alive", (bool,), optional=True)  # absent: not checked
 
 
 SECTIONS = {"shell_start": (dict, _shell_start), "shims": (list, _shims), "hooks": (list, _hooks), "watch": (dict, _watch)}

@@ -432,6 +432,60 @@ class WatchTest(unittest.TestCase):
         self.assertNotIn("login-only", callouts)  # -l only: does not read ~/.zshrc
         self.assertNotIn("合计 0 个", callouts)
 
+    def chain_snapshot(self):
+        snap = load("watch-multi")
+        snap["watch"]["chains"] = [
+            {"levels": [{"name": "launchd", "n_pids": 1, "pids": [{"pid": 1, "start": 1.0, "alive": True}]},
+                        {"name": "git", "n_pids": 1, "pids": [{"pid": 100, "start": 10.0, "alive": False}]},
+                        {"name": "bash", "n_pids": 4, "pids": [{"pid": 300, "start": 30.0, "alive": False}]}],
+             "count": 3042, "per_sec": 25.3, "first_t": 0.3, "last_t": 119.8, "children": {"sleep": 3042}, "orphan": True},
+            {"levels": [{"name": "<img src=x onerror=alert(1)>", "n_pids": 1, "pids": [{"pid": 7, "start": None}]}],
+             "broken": "exited", "count": 5, "per_sec": 0.04, "first_t": 1, "last_t": 2, "children": {"ls": 5}},
+        ]
+        snap["watch"]["chains_rest"] = {"kinds": 3, "count": 9}
+        return snap
+
+    def test_chains_are_shown_with_names_and_pids_only(self):
+        snap = self.chain_snapshot()
+        self.assertEqual(schema.validate(snap), [])
+        page = report.render([snap])
+        text = visible_text(page)
+        self.assertNotIn("输入有", page)
+        self.assertIn("launchd → git → bash", text)
+        self.assertIn("起了：sleep ×3042", text)
+        self.assertIn("约每秒 25.3 个", text)
+        self.assertIn("git：pid 100（已退出）", text)
+        self.assertIn("bash：pid 300（已退出） 等共 4 个", text)
+        self.assertIn("可能是遗留的孤儿进程：git 直接挂在 launchd 下", text)
+        self.assertIn("（父进程已退出）", text)
+        self.assertIn("再往上的父进程在被看到之前就退出了", text)
+        self.assertIn("另有一些链没列出（共 9 个进程）", text)
+        self.assertEqual(text.count("可能是遗留的孤儿进程"), 1)
+
+    def test_chain_names_are_escaped(self):
+        page = report.render([self.chain_snapshot()])
+        self.assertNotIn("<img src=x", page)
+        self.assertIn("&lt;img src=x onerror=alert(1)&gt;", page)
+
+    def test_snapshot_without_chains_still_reports(self):
+        snap = load("watch-multi")
+        self.assertNotIn("chains", snap["watch"])
+        page = report.render([snap])
+        self.assertNotIn("祖先链", page)
+        self.assertNotIn("输入有", page)
+        self.assertIn("反复起 shell", page)
+        # and as the older half of a timeline
+        page = report.render([snap, self.chain_snapshot()])
+        self.assertIn("祖先链", page)
+        self.assertNotIn("输入有", page)
+
+    def test_malformed_chains_never_raise(self):
+        snap = self.chain_snapshot()
+        snap["watch"]["chains"] = [None, {"levels": "x", "count": "many"}, {"levels": [{"name": 5}, {"name": "bash", "pids": [{"pid": "1"}]}], "count": None}]
+        snap["watch"]["chains_rest"] = "lots"
+        page = report.render([snap])
+        self.assertIn("输入有", page)  # reported, not raised
+
 
 if __name__ == "__main__":
     unittest.main()

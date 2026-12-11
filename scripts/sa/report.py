@@ -164,6 +164,32 @@ def _norm_cost(c):
             "error": _str(c.get("error"))}
 
 
+def _norm_chains(chains):
+    """The ancestor chains of a watch section; a snapshot from before they existed has none."""
+    out = []
+    for c in _list(chains):
+        c = _dict(c)
+        levels = []
+        for lv in _list(c.get("levels")):
+            lv = _dict(lv)
+            if not _str(lv.get("name")):
+                continue
+            pids = [{"pid": _int(e.get("pid")), "start": _num(e.get("start")),
+                     "alive": e.get("alive") if isinstance(e.get("alive"), bool) else None}
+                    for e in map(_dict, _list(lv.get("pids"))) if _int(e.get("pid")) is not None]
+            levels.append({"name": lv["name"], "n_pids": _int(lv.get("n_pids")) or len(pids), "pids": pids})
+        if not levels and c.get("broken") not in ("exited", "reused"):
+            continue
+        out.append({"levels": levels, "count": _int(c.get("count")) or 0, "per_sec": _num(c.get("per_sec")),
+                    "first_t": _num(c.get("first_t")), "last_t": _num(c.get("last_t")),
+                    "broken": c.get("broken") if c.get("broken") in ("exited", "reused") else None,
+                    "orphan": c.get("orphan") is True,
+                    "kids": {k: _int(v) for k, v in _dict(c.get("children")).items()
+                             if isinstance(k, str) and _int(v) is not None}})
+    out.sort(key=lambda c: -c["count"])
+    return out
+
+
 def _norm(snap, index):
     s = _dict(snap)
     out = {
@@ -229,7 +255,8 @@ def _norm(snap, index):
         parents.sort(key=lambda p: -p["count"])
         out["watch"] = {"secs": _num(w.get("secs")), "total_new": _int(w.get("total_new")),
                         "seen": _int(w.get("seen")), "parents": parents,
-                        "total_exact": w.get("total_exact") is not False}
+                        "total_exact": w.get("total_exact") is not False,
+                        "chains": _norm_chains(w.get("chains")), "chains_rest": _int(_dict(w.get("chains_rest")).get("count"))}
     return out
 
 
@@ -985,6 +1012,63 @@ def _hooks(now, num):
 MAX_CALLOUTS = 3
 
 
+_BROKEN_TEXT = {"exited": "（父进程已退出）", "reused": "（pid 已被复用，到此为止）"}
+_BROKEN_NOTE = {"exited": "再往上的父进程在被看到之前就退出了，查不到是谁启动的。",
+                "reused": "再往上记录的那个 pid 已经被别的进程用了，链到此为止，不往下猜。"}
+
+
+def _chain_level(lv):
+    shown = []
+    for e in lv["pids"][:3]:
+        facts = []
+        if e["alive"] is not None:
+            facts.append("还在运行" if e["alive"] else "已退出")
+        shown.append("pid {}".format(e["pid"]) + ("（{}）".format("，".join(facts)) if facts else ""))
+    text = "{}：{}".format(esc(lv["name"]), "、".join(shown))
+    if lv["n_pids"] > len(shown):
+        text += " 等共 {} 个".format(lv["n_pids"])
+    return '<p class="ln-meta"><span class="procs">{}</span></p>'.format(text)
+
+
+def _watch_chains(w):
+    """Who started the processes, by the chain of programs above the parent: names and pids (the start times stay in
+    the snapshot: the page must be the same bytes wherever it is opened, and a local clock time is not)."""
+    chains = w["chains"]
+    if not chains:
+        return ""
+    peak = max([c["count"] for c in chains] + [1])
+    rows = []
+    for c in chains[:12]:
+        names = [esc(lv["name"]) for lv in c["levels"]]
+        if c["broken"]:
+            names.insert(0, '<span class="muted">{}</span>'.format(esc(_BROKEN_TEXT[c["broken"]])))
+        kids = procs_list(c["kids"])
+        meta = []
+        if c["per_sec"] is not None:
+            meta.append("约每秒 {:g} 个".format(c["per_sec"]))
+        if c["first_t"] is not None and c["last_t"] is not None:
+            meta.append("第 {:g}–{:g} 秒之间".format(c["first_t"], c["last_t"]))
+        body = '<div class="ln-loc"><strong>{}</strong></div>'.format(" → ".join(names))
+        body += '<p class="ln-meta"><span class="procs">起了：{}</span>{}</p>'.format(
+            kids, " · " + " · ".join(meta) if meta else "")
+        body += "".join(_chain_level(lv) for lv in c["levels"])
+        if c["broken"]:
+            body += '<p class="ln-meta">{}</p>'.format(esc(_BROKEN_NOTE[c["broken"]]))
+        if c["orphan"] and len(c["levels"]) > 1:
+            body += ('<p class="ln-meta"><strong>可能是遗留的孤儿进程：</strong>{} 直接挂在 launchd 下，它通常不是 '
+                     'launchd 直接启动的，多半是原来的父进程退出后被 launchd 接管了。</p>').format(esc(c["levels"][1]["name"]))
+        tip = "{}：{} 个进程".format(" → ".join(lv["name"] for lv in c["levels"]), fmt_n(c["count"]))
+        rows.append('<li class="ln"><div class="ln-main">{}</div><div class="ln-fig">{}</div></li>'.format(
+            body, bar(c["count"] / peak, "s1", tip, fmt_n(c["count"]))))
+    more = ""
+    if len(chains) > 12 or w["chains_rest"]:
+        more = '<p class="note">另有一些链没列出（共 {} 个进程）。</p>'.format(
+            fmt_n(sum(c["count"] for c in chains[12:]) + (w["chains_rest"] or 0)))
+    return ('<h3 class="panel-h">按祖先链排名（谁在频繁起进程，从最早的祖先写到直接起进程的那个）</h3>'
+            '<ol class="lnlist">{}</ol>{}<p class="note">链上只记程序名、pid、启动时间，不记命令行（启动时间在快照里，页面上不显示）。'
+            '观察结束时已经退出的进程查不到了，所以这里是观察当场记下的。</p>').format("".join(rows), more)
+
+
 def _watch(now, num):
     w = now["watch"]
     if w is None:
@@ -1051,10 +1135,11 @@ def _watch(now, num):
         more = '<p class="note">另有 {} 个来源没列出。</p>'.format(len(w["parents"]) - 12)
     listing = ('<h3 class="panel-h">按来源排名（谁起的进程最多）</h3><ol class="lnlist">{}</ol>{}'.format("".join(rows), more)
                if rows else '<p class="empty">没有记录到任何来源。</p>')
+    chain_html = _watch_chains(w)
     lead = "在一段时间里看全机新起的进程，按是谁起的归类。有的进程活得太短，来不及看到，所以有覆盖率。"
     if not w["total_exact"]:
         lead += "这次观察期间进程号转了一圈以上，全机总数只能给出下限，覆盖率不可靠，所以不显示。"
-    return _section("watch", num, "后台", "后台谁在起进程", lead, stat_html + callouts + listing)
+    return _section("watch", num, "后台", "后台谁在起进程", lead, stat_html + callouts + listing + chain_html)
 
 
 def _footer(snaps, now, problems):
